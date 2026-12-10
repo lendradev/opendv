@@ -14,6 +14,22 @@ build/
 coverage/
 .next/
 target/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
+.turbo/
+
+# Test dan visual regression
+coverage/
+test-results/
+playwright-report/
+# Visual baselines are environment-specific (same machine, same Chrome build),
+# so they are regenerated locally rather than committed.
+visual-regression/
+visual-regression/__screenshots__/
+visual-regression/**/*.tmp.png
+*.baseline.png
 
 # Lain-lain
 .DS_Store

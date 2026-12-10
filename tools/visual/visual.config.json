@@ -1,0 +1,44 @@
+{
+  "baseUrl": "http://127.0.0.1:3000",
+  "viewport": { "width": 1440, "height": 900, "deviceScaleFactor": 1 },
+  "timezone": "UTC",
+  "locale": "en-US",
+  "schemes": ["light", "dark"],
+  "channelTolerance": 0,
+  "readyTimeoutMs": 10000,
+  "paths": {
+    "baselines": "visual-regression/baselines",
+    "actual": "visual-regression/actual",
+    "diff": "visual-regression/diff"
+  },
+  "modes": {
+    "app": "baselines under visual-regression/baselines/app, captured from the running application",
+    "fixture": "baselines under visual-regression/baselines/fixture, captured from the static fixture"
+  },
+  "targets": [
+    {
+      "id": "report-canvas",
+      "title": "Report canvas with mock visuals",
+      "routes": ["/report", "/", "/app"],
+      "selectors": ["[data-testid=\"report-canvas\"]"],
+      "fixtureMarkers": ["[data-testid=\"visual-card\"]"],
+      "capture": "element"
+    },
+    {
+      "id": "visual-properties",
+      "title": "Visual properties panel showing slot bindings",
+      "routes": ["/report", "/", "/app"],
+      "selectors": ["[data-testid=\"visual-properties\"]"],
+      "fixtureMarkers": ["[data-testid=\"slot-binding\"]"],
+      "capture": "element"
+    },
+    {
+      "id": "data-panel",
+      "title": "Data and model panel",
+      "routes": ["/data", "/model", "/", "/report"],
+      "selectors": ["[data-testid=\"data-panel\"]", "[data-testid=\"model-panel\"]"],
+      "fixtureMarkers": ["[data-testid=\"data-table\"]"],
+      "capture": "element"
+    }
+  ]
+}

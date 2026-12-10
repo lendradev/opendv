@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenDV - Visual Fixture</title>
+    <style>
+      /* A self-contained stand-in for the OpenDV interface.
+         It exists so the visual harness has something deterministic to capture
+         while the real application is still being built. The values here are
+         mock data, not application behaviour. */
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --panel: #fafafa;
+        --accent: #2563eb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #09090b;
+          --fg: #fafafa;
+          --muted: #a1a1aa;
+          --border: #27272a;
+          --panel: #18181b;
+          --accent: #60a5fa;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .shell { display: grid; grid-template-rows: 48px 1fr; height: 100vh; }
+      header {
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 0 16px;
+      }
+      header strong { font-weight: 600; letter-spacing: -0.01em; }
+      header span { color: var(--muted); font-size: 13px; }
+      main { display: grid; grid-template-columns: 260px 1fr 300px; min-height: 0; }
+      aside, section { min-height: 0; overflow: hidden; }
+      aside { border-right: 1px solid var(--border); background: var(--panel); padding: 12px; }
+      aside.right { border-right: none; border-left: 1px solid var(--border); }
+      h2 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 12px 0 6px;
+        font-weight: 600;
+      }
+      h2:first-child { margin-top: 0; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+      th { color: var(--muted); font-weight: 500; }
+      #report-canvas { padding: 16px; overflow: hidden; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        background: var(--bg);
+      }
+      .card h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+      .card p { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+      .bars { display: flex; align-items: flex-end; gap: 6px; height: 88px; }
+      .bars i { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; display: block; }
+      .legend { display: flex; gap: 12px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+      .legend b { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); display: inline-block; margin-right: 4px; }
+      .legend b.alt { background: #f59e0b; }
+      .slot { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+      .slot h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+      .binding {
+        display: inline-block;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 11px;
+        background: var(--panel);
+        margin: 2px 4px 2px 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .binding .field { color: var(--accent); }
+      .binding .slot-name { color: var(--muted); }
+      .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <strong>OpenDV</strong>
+        <span>Sales Overview &mdash; visual fixture</span>
+      </header>
+      <main>
+        <aside data-testid="data-panel">
+          <h2>Data</h2>
+          <table data-testid="data-table">
+            <thead>
+              <tr><th>Column</th><th>Type</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>OrderDate</td><td>date</td></tr>
+              <tr><td>Region</td><td>string</td></tr>
+              <tr><td>Product</td><td>string</td></tr>
+              <tr><td>Amount</td><td>decimal</td></tr>
+              <tr><td>Quantity</td><td>integer</td></tr>
+            </tbody>
+          </table>
+          <h2>Model</h2>
+          <table>
+            <thead>
+              <tr><th>Measure</th><th>Value</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Total Sales</td><td>4,812,430</td></tr>
+              <tr><td>Order Count</td><td>12,904</td></tr>
+              <tr><td>Average Order</td><td>372.84</td></tr>
+            </tbody>
+          </table>
+        </aside>
+
+        <section id="report-canvas" data-testid="report-canvas">
+          <div class="grid">
+            <div class="card" data-testid="visual-card">
+              <h3>Sales by Region</h3>
+              <p>Bound to Sales[Region] and Sales[Total Sales]</p>
+              <div class="bars">
+                <i style="height: 62%"></i>
+                <i style="height: 88%"></i>
+                <i style="height: 45%"></i>
+                <i style="height: 71%"></i>
+                <i style="height: 33%"></i>
+                <i style="height: 54%"></i>
+              </div>
+              <div class="legend">
+                <span><b></b>North</span>
+                <span><b></b>South</span>
+                <span><b></b>East</span>
+                <span><b></b>West</span>
+              </div>
+            </div>
+            <div class="card" data-testid="visual-card">
+              <h3>Orders by Product</h3>
+              <p>Bound to Sales[Product] and Sales[Order Count]</p>
+              <div class="bars">
+                <i style="height: 40%"></i>
+                <i style="height: 66%"></i>
+                <i style="height: 52%"></i>
+                <i style="height: 78%"></i>
+                <i style="height: 31%"></i>
+                <i style="height: 59%"></i>
+              </div>
+              <div class="legend">
+                <span><b class="alt"></b>Widget</span>
+                <span><b class="alt"></b>Gadget</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="right" data-testid="visual-properties">
+          <h2>Visual properties</h2>
+          <div class="slot" data-testid="slot-binding">
+            <h4>Bar chart</h4>
+            <div><span class="binding"><span class="slot-name">Category</span> &rarr; <span class="field">Sales[Region]</span></span></div>
+            <div><span class="binding"><span class="slot-name">Values</span> &rarr; <span class="field">Sales[Total Sales]</span></span></div>
+          </div>
+          <div class="slot" data-testid="slot-binding">
+            <h4>Bar chart</h4>
+            <div><span class="binding"><span class="slot-name">Category</span> &rarr; <span class="field">Sales[Product]</span></span></div>
+            <div><span class="binding"><span class="slot-name">Values</span> &rarr; <span class="field">Sales[Order Count]</span></span></div>
+          </div>
+          <h2>Filters</h2>
+          <div class="empty">No filters applied</div>
+        </aside>
+      </main>
+    </div>
+  </body>
+</html>
