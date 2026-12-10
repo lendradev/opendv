@@ -80,6 +80,13 @@ documentation lands here as the implementation does.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Privacy and terms
+
+OpenDV processes your data in your browser and never sends it to us. See the
+[Privacy Policy](PRIVACY.md).
+
+[Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)
+
 ## License
 
 [MIT](LICENSE)

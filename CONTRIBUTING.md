@@ -54,6 +54,28 @@ docs(research): add connector comparison matrix
 Do not open a public issue for a security vulnerability. Use GitHub's private
 vulnerability reporting on this repository.
 
+## Privacy and data
+
+OpenDV processes data in the browser. That is a design constraint, not an
+implementation detail:
+
+- Nothing in the application may transmit user data to a server, a
+  third-party service, or an analytics endpoint.
+- Do not add telemetry, tracking, or advertising of any kind.
+- Do not add a dependency that phones home. If a dependency is needed, verify
+  what it does with the network.
+- Content Security Policy must stay strict. The app runs with the user's data
+  in the page.
+
+See [PRIVACY.md](PRIVACY.md) for the policy this implements.
+
+## Independence
+
+This is an independent project. Do not imply affiliation with, or endorsement
+by, any vendor whose product this is comparable to. Do not use another
+vendor's product name, logo, or trademark assets in the code, the interface,
+or the documentation beyond naming what the project is comparable to.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the MIT

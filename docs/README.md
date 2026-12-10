@@ -10,6 +10,8 @@ User-facing documentation for OpenDV.
 | [CONTRIBUTING](../CONTRIBUTING.md) | How to contribute |
 | [install.md](install.md) | Installing or building the app |
 | [usage.md](usage.md) | Using the app |
+| [../PRIVACY.md](../PRIVACY.md) | What happens to your data |
+| [../TERMS.md](../TERMS.md) | Terms of service |
 
 ## Scope of this folder
 

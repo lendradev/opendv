@@ -67,3 +67,16 @@ implementation settles, and details will be wrong until the corresponding
 feature actually ships.
 
 See [install.md](install.md) to get a running copy.
+
+## Your data
+
+The analysis runs in your browser. Files you open and databases you connect to
+are read locally and are never sent to a server. Database credentials you
+enter stay in your browser.
+
+The [Privacy Policy](../PRIVACY.md) covers this in detail. If you are using a
+hosted deployment rather than running it yourself, the operator of that
+deployment is the one serving you, and their terms apply.
+
+Open Data Visualizer is an independent project and is not affiliated with,
+endorsed by, or sponsored by Microsoft.
