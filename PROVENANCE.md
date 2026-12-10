@@ -9,10 +9,10 @@ contribute.
 
 ## The five rules
 
-1. **Never put "Power BI", "Microsoft Power BI", "Fluent", or another
-   vendor's product name in this project's own name, package names, domain, or
-   branding.** Use such names in prose only, to describe what the project is
-   comparable to, and only alongside the non-affiliation statement.
+1. **Never put "Power BI", "Microsoft Power BI", or another vendor's product
+   name in this project's own name, package names, domain, or branding.** Use
+   such names in prose only, to describe what the project is comparable to, and
+   only alongside the non-affiliation statement.
 2. **Never describe this project as a clone, copy, replica, or unofficial
    version** of another product. "Alternative", "independent implementation",
    and "in the spirit of" are accurate. "Clone" claims a provenance the
@@ -59,21 +59,26 @@ way.
 
 ## The design system is not an exception
 
-This project uses [Fluent UI](https://github.com/microsoft/fluentui), an
-MIT-licensed open-source project maintained by Microsoft. That is a
-dependency, and using an MIT library is exactly what the MIT licence is for.
+This project uses [shadcn/ui](https://ui.shadcn.com), whose components are MIT
+licensed and copied into this repository, so the code is ours to read and
+change.
 
-What is not permitted is presenting the project as a Microsoft product, using
-Microsoft's brand assets - including their wordmark as a logo, or their icons
-- or using the separate "Fabric Assets" licence, which covers the Segoe font
-and the Office icon set and is a revocable, restricted agreement rather than
-an open licence.
+That is the point of the choice. A component library that ships its own
+typography defaults can quietly put a font in the build that is not licensed
+for redistribution - which is how a project that means to be clean ends up
+shipping something it does not have the right to ship. Copying the source
+means every font, every token, and every default is visible in this
+repository and answerable in review.
 
-The type family is Inter, bundled under the SIL Open Font License, not
-Segoe UI. The reason is practical as well as legal: Segoe UI cannot be
-redistributed in a web application, and referencing it locally would only
-work on Windows and would make the interface render differently on different
-systems.
+The type family is Inter, bundled under the SIL Open Font License, with
+JetBrains Mono for code, also under the OFL. The build pipeline greps the
+compiled CSS for `Segoe`, `Consolas`, and `Bahnschrift` and fails if any of
+them appear, because a default slipping through is the realistic failure mode
+here.
+
+Segoe UI cannot be redistributed in a web application at all, and referencing
+it locally would only work on Windows and would make the interface render
+differently on different systems.
 
 ## File formats
 

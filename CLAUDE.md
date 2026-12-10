@@ -17,7 +17,7 @@ configuration files in the repository rather than guessing.
 | Application shape | decided: browser-based, installable, offline-capable, any OS |
 | Core architecture | decided: dashboard runtime with a swappable semantic layer |
 | Shell | decided: Next.js |
-| UI stack | decided: Fluent design system, shadcn, Inter |
+| UI stack | decided: shadcn/ui with an original design, Inter |
 | Data engine | in progress |
 | Formula language | in progress - the open question that shapes the architecture |
 | Implementation | not started |
@@ -139,10 +139,15 @@ status: draft | approved | done
   error, and partial data.
 - Light and dark mode both have to work.
 - Reuse the existing components. Do not add a second way to do the same thing.
-- The design language is Fluent. shadcn fills specific gaps. Both are
-  configured from the project's own theme tokens, and those tokens are the
-  only source of colour, spacing, radius, elevation, and type size. A
-  component that hardcodes a value instead of reading a token is a defect.
+- The component library is shadcn/ui, whose source is copied into the
+  repository. Every font, token, and default is therefore visible and
+  reviewable here.
+- The project's own theme tokens are the only source of colour, spacing,
+  radius, elevation, and type size. A component that hardcodes a value
+  instead of reading a token is a defect.
+- The design should read as friendly and approachable: clear hierarchy,
+  generous spacing, plain language in labels, no visual shouting. It is a
+  tool people use all day, not a dashboard to impress.
 - Do not use a system font that is not licensed for redistribution. The type
   family is Inter, bundled from the OFL font package, with its licence notice
   kept in the project's notices.

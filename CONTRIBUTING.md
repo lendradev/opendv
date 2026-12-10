@@ -76,7 +76,7 @@ This project is developed independently of Microsoft. Contributors must not:
 - copy Microsoft's source code, documentation prose, UI assets, icons, sample
   files, or brand assets into this repository;
 - decompile, disassemble, or otherwise inspect Microsoft binaries;
-- use "Power BI", "Microsoft Power BI", "Fluent", or other Microsoft product
+- use "Power BI", "Microsoft Power BI", or other Microsoft product
   names in the project's own name, package names, domain, or branding;
 - describe this project as a "clone", "copy", "replica", or "unofficial
   version" of a Microsoft product.
