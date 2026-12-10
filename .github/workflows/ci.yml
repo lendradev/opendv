@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+# Only one CI run per ref at a time. A superseded run is cancelled, not queued.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Install, type-check, build, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # npm ci, never npm install: CI must use the committed lockfile exactly.
+      # npm ci also fails if package.json and package-lock.json disagree.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Production build
+        run: npm run build
+
+      - name: Test suite
+        run: npm test
+
+      # ---------------------------------------------------------------------
+      # LICENCE GUARD
+      # Runs on the BUILT ARTEFACT, not on the source: a dependency update can
+      # reintroduce a default that the source never mentions.
+      # Segoe UI, Consolas and Bahnschrift are Microsoft fonts with their own
+      # terms; Segoe UI Variable is explicitly not licensed for use outside
+      # Microsoft products. None of them may ship.
+      #
+      # The build step already removes the names from the font stacks that
+      # Tailwind's preflight and Next.js's error-page styles introduce. This
+      # step proves nothing was left behind.
+      # ---------------------------------------------------------------------
+      - name: Licence guard - no Microsoft fonts in the built artefact
+        run: node .github/scripts/licence-guard.mjs out
+
+      # ---------------------------------------------------------------------
+      # PIN GUARD
+      # Two failure modes this catches:
+      #   1. a version RANGE in package.json (^, ~, latest, *) - the caret
+      #      range on @duckdb/duckdb-wasm would resolve to 1.33.1-devNN.0,
+      #      because npm's 'latest' dist-tag points at a prerelease;
+      #   2. a prerelease version anywhere in the resolved lockfile.
+      # ---------------------------------------------------------------------
+      - name: Pin guard - exact versions, no prereleases
+        run: node .github/scripts/pin-guard.mjs
+
+      # The release checklist requires the bundle size to be measured, not
+      # assumed, and recorded. The build output carries it.
+      - name: Report bundle size
+        run: |
+          set -euo pipefail
+          du -sh out
+          echo "::notice::The Next.js build output above reports the per-route bundle sizes"
+
+  visual:
+    name: Visual regression (determinism and fixture)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The visual harness drives headless Chrome through the agent-browser
+      # CLI. It is installed separately from the project dependencies because
+      # it is a test tool, not something the application ships.
+      - name: Install agent-browser
+        run: |
+          npm install --global agent-browser@0.45.0
+          agent-browser install --with-deps
+
+      # The baselines are deliberately not committed: a baseline is only valid
+      # for the machine and browser build that produced it, so a committed one
+      # fails on every other machine and on CI. The suite is therefore run
+      # against a freshly generated baseline, which tests that the harness is
+      # deterministic rather than that the pixels match a stored image.
+      - name: Generate the fixture baseline
+        run: node tools/visual/run-visual.mjs --fixture --update
+
+      - name: Determinism check
+        run: node tools/visual/run-visual.mjs --fixture --determinism
+
+      - name: Visual test suite
+        run: npm run test:visual

@@ -1,0 +1,39 @@
+# Local run of the self-hosted OpenDV build.
+#
+# This file is for running the project on a developer machine, the way a user
+# would self-host it: one container, the static export served by nginx, no
+# database and no backend. It is not the production deployment, and it does not
+# publish the port on the host interface - it binds to 127.0.0.1 only, because
+# the application is not meant to be reachable from the network while it is
+# being worked on.
+#
+# The image is built locally from the Dockerfile in this repository. Nothing
+# is pulled from a registry, so the compose file always runs the current
+# source.
+
+services:
+  opendv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: opendv:local
+    container_name: opendv
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    # The application holds the user's data in the page. It is a static site:
+    # it needs no writable volume, no database and no credentials.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /var/cache/nginx:rw,noexec,nosuid,nodev,size=32m
+      - /var/run:rw,noexec,nosuid,nodev,size=8m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
