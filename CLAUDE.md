@@ -14,9 +14,10 @@ configuration files in the repository rather than guessing.
 
 | Area | Status |
 |---|---|
-| Desktop shell | decided: Flutter |
+| Application shape | decided: self-hostable web application, Docker-first |
 | Core architecture | decided: dashboard runtime with a swappable semantic layer |
-| Frontend framework | in progress |
+| Backend framework | decided |
+| Database | decided |
 | Data / query engine | in progress |
 | Formula language | in progress - the open question that shapes the architecture |
 | Implementation | not started |
@@ -133,26 +134,19 @@ status: draft | approved | done
 
 ## Build environment
 
-Flutter and pub caches can live on an external SSD instead of the internal
-drive. The cache root is configurable, so the project does not assume any
-particular mount point:
+Everything runs in Docker containers. Do not install a language runtime,
+database, or web server on the host, and do not add a `tool/env.sh`-style
+script that points caches at a machine-specific path.
 
-```bash
-source tool/env.sh
-```
-
-`tool/env.sh` reads `OPENDV_CACHE_ROOT`. Set it in `tool/env.local` (copy
-`tool/env.example`) or in your environment. If the root does not exist, the
-script falls back to the default Flutter/Dart cache locations, so a
-contributor on a single-disk machine is not blocked.
-
-Do not write to `~/.zshrc` or any other shell profile to configure this. The
-committed `tool/env.sh` is the single place the paths are set.
+Base images are pinned by digest. Every dependency is pinned to an exact
+version.
 
 ## Testing
 
 Local development and CI run on **Linux only**. Do not simulate or set up
 macOS or Windows environments locally.
+
+Automated tests run inside the container, not on the host.
 
 ## Definition of done
 

@@ -7,54 +7,64 @@ status: draft
 # Installing Open Data Visualizer
 
 OpenDV is not released yet. This page describes how to get a running copy
-today, and where the packaged builds will live once there is a release.
+today, and where the packaged images will live once there is a release.
 
-## From source
+## Requirements
 
-Prerequisites:
+- Docker with the Compose plugin
+- Enough disk for the data you will load, plus the database
 
-- [Flutter](https://docs.flutter.dev/get-started/install) 3.44.6 or newer,
-  with the Dart SDK it ships with
-- The Linux desktop build dependencies Flutter requires (GTK, Clang, CMake,
-  Ninja, and the standard X11 development packages)
-- Git
+Nothing else. The application, its web server, and its database all run in
+containers.
+
+## Run from source
 
 ```bash
 git clone https://github.com/lendradev/opendv.git
 cd opendv
-source tool/env.sh
-flutter pub get
-flutter run -d linux
+docker compose up -d
 ```
 
-### Build environment
+The application is then reachable on the port the compose file publishes.
 
-`tool/env.sh` points the Flutter and pub caches at an external drive when one
-is available, keeping build artifacts off the internal disk. The cache root is
-configurable:
+To follow the logs:
 
 ```bash
-cp tool/env.example tool/env.local
-# edit tool/env.local and set OPENDV_CACHE_ROOT to your external drive
+docker compose logs -f
 ```
 
-If the cache root does not exist, the script falls back to the default Flutter
-and Dart cache locations, so a single-disk machine needs no setup. The
-script never modifies your shell profile.
+To stop it:
 
-## Packaged builds
+```bash
+docker compose down
+```
+
+## Data and persistence
+
+Your data and the database live in a volume. `docker compose down` keeps it;
+`docker compose down -v` deletes it. Back up the volume directory if the data
+matters to you.
+
+Projects are stored as plain, inspectable files, so you can copy them out of
+the volume and read them in a text editor.
+
+## Packaged images
 
 No release artifacts exist yet. When they do, they will be published on the
-[Releases page](https://github.com/lendradev/opendv/releases) for Linux, macOS,
-and Windows.
+[Releases page](https://github.com/lendradev/opendv/releases) and usable
+directly:
+
+```bash
+docker compose -f docker-compose.release.yml up -d
+```
 
 ## Supported platforms
 
 | Platform | Status |
 |---|---|
 | Linux | primary target |
-| macOS | not yet tested |
-| Windows | not yet tested |
+| macOS | runs under Docker Desktop, not tested |
+| Windows | runs under Docker Desktop, not tested |
 
 Development and automated testing currently target Linux only. The other two
 platforms are not exercised locally, so platform-specific issues may not be
@@ -62,13 +72,10 @@ caught before a release.
 
 ## Troubleshooting
 
-**The build fails on a missing library.** Flutter's Linux desktop build needs
-the X11 and GTK development packages. Install them through your distribution's
-package manager, following the
-[Flutter Linux setup guide](https://docs.flutter.dev/platform-integration/linux/desktop).
+**The container exits immediately.** Check `docker compose logs`. A missing
+volume permission or a port already in use is the usual cause.
 
-**Downloads are slow or fill the internal disk.** Set `OPENDV_CACHE_ROOT` to a
-path on an external drive before running `source tool/env.sh`.
+**Port already in use.** Change the published port in the compose file.
 
-**A package download fails.** The pub cache may be holding a partial download.
-Clear it with `flutter pub cache clean` and retry.
+**Out of disk.** The database and the loaded data both live in the volume.
+`docker compose down -v` clears it, but that also deletes your data.

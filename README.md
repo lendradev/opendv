@@ -1,9 +1,9 @@
 # Open Data Visualizer
 
-Open-source desktop application for exploring and visualizing your own data.
-Connect a local file or a database, build a model, write measures, and compose
-interactive reports - a self-hosted, privacy-first alternative in the spirit of
-Power BI Desktop.
+Open-source application for exploring and visualizing your own data. Connect a
+local file or a database, build a model, write measures, and compose
+interactive reports - a self-hosted alternative in the spirit of Power BI
+Desktop.
 
 **Status: early development.** The application is not usable yet. See
 [Status](#status) below.
@@ -11,17 +11,16 @@ Power BI Desktop.
 ## Why
 
 Power BI Desktop is powerful but closed-source, cloud-tied, and expensive at
-scale. Tableau Public uploads your data somewhere you did not choose. Metabase
-and Superset are server-first, which is the wrong shape for someone who wants
-to open a `.sqlite` file and explore it without a Docker stack.
+scale. Tableau Public uploads your data somewhere you did not choose.
 
-OpenDV is local-first: your data stays on your machine, no account required,
-no telemetry.
+OpenDV is self-hosted: you run it on your own machine or your own server, your
+data stays under your control, and there is no account to create and no vendor
+to pay. It runs from Docker, so the whole setup is one command.
 
 ## Design principles
 
-- **Local-first.** Files and databases are read in place. No data leaves the
-  machine.
+- **Self-hosted.** You run it. No account, no telemetry, no data leaving your
+  infrastructure.
 - **Open format.** Projects are plain, inspectable files, not a proprietary
   binary container.
 - **Engine first.** Analytics correctness (join semantics, aggregation,
@@ -47,15 +46,15 @@ The feature set is still being defined. See [Status](#status).
 Not released yet. When a build is published, this section will cover the
 packages and the steps for each platform.
 
-Building from source (Linux) will look roughly like this:
+Running from source will look roughly like this:
 
 ```bash
 git clone https://github.com/lendradev/opendv.git
 cd opendv
-source tool/env.sh
-flutter pub get
-flutter run -d linux
+docker compose up -d
 ```
+
+The application is then reachable on the port the compose file publishes.
 
 ## Usage
 
@@ -66,11 +65,13 @@ model, and composing a report.
 
 | Area | Status |
 |---|---|
-| Desktop shell | decided: Flutter |
+| Application shape | decided: self-hostable web application, Docker-first |
 | Core architecture | decided |
+| Backend framework | decided |
+| Database | decided |
 | Data / query engine | in progress |
 | Formula language | in progress |
-| Application | not started |
+| Implementation | not started |
 
 The project is at the planning and architecture stage. Design documents are
 kept outside the repository while the design is still moving; user-facing
