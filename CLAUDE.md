@@ -14,11 +14,10 @@ configuration files in the repository rather than guessing.
 
 | Area | Status |
 |---|---|
-| Application shape | decided: self-hostable web application, Docker-first |
+| Application shape | decided: browser-based, installable, offline-capable |
 | Core architecture | decided: dashboard runtime with a swappable semantic layer |
-| Backend framework | decided |
-| Database | decided |
-| Data / query engine | in progress |
+| Shell | decided: Next.js |
+| Data engine | in progress |
 | Formula language | in progress - the open question that shapes the architecture |
 | Implementation | not started |
 
@@ -115,6 +114,14 @@ status: draft | approved | done
   validate it before use.
 - The UI layer renders data the user opened. Do not render untrusted file
   content as markup.
+- The analysis runs in the browser. Set a strict Content Security Policy: no
+  inline script, no remote script, and no connection to a third-party host.
+  A page that can run arbitrary script in the app can read the user's data.
+- Database credentials the user supplies for a remote source belong in the
+  client only. Do not log them, do not send them anywhere, and do not put them
+  in a URL.
+- This project is independent. Do not imply affiliation with, or endorsement
+  by, any vendor whose products it is comparable to.
 
 ### Tests
 
@@ -134,19 +141,20 @@ status: draft | approved | done
 
 ## Build environment
 
-Everything runs in Docker containers. Do not install a language runtime,
-database, or web server on the host, and do not add a `tool/env.sh`-style
-script that points caches at a machine-specific path.
+The application runs in the browser. There is no database server and no
+backend runtime to install on the host - the only host dependency is Node.js
+and npm, for development.
 
-Base images are pinned by digest. Every dependency is pinned to an exact
-version.
+Base dependencies are pinned to exact versions. Lockfile changes are reviewed
+like any other change.
 
 ## Testing
 
 Local development and CI run on **Linux only**. Do not simulate or set up
 macOS or Windows environments locally.
 
-Automated tests run inside the container, not on the host.
+The data engine runs as WebAssembly in the browser, so tests that exercise it
+need a browser environment rather than a plain Node process.
 
 ## Definition of done
 
