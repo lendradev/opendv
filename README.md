@@ -78,7 +78,8 @@ documentation lands here as the implementation does.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[PROVENANCE.md](PROVENANCE.md).
 
 ## Privacy and terms
 
@@ -87,10 +88,22 @@ OpenDV processes your data in your browser and never sends it to us. See the
 
 [Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)
 
+## Relationship to other products
+
+Open Data Visualizer is an independent, open-source project. It is not
+affiliated with, endorsed by, or sponsored by Microsoft.
+
+"Microsoft Power BI" is used here only to describe what this project is
+comparable to. OpenDV is not affiliated with, endorsed by, sponsored by, or
+derived from Microsoft Power BI or any other Microsoft product. "Microsoft",
+"Microsoft Power BI", "Power BI", "Fluent", and "Fluent UI" are trademarks of
+the Microsoft group of companies. Other product and company names mentioned
+may be trademarks of their respective owners.
+
+OpenDV is built in part with [Fluent UI](https://github.com/microsoft/fluentui),
+an MIT-licensed open-source project maintained by Microsoft. Use of Fluent UI
+does not imply any affiliation with or endorsement by Microsoft.
+
 ## License
 
 [MIT](LICENSE)
-
-Open Data Visualizer is an independent project. It is not affiliated with,
-endorsed by, or sponsored by Microsoft. "Power BI" is a trademark of
-Microsoft, used here only to describe what this project is comparable to.

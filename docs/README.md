@@ -12,6 +12,7 @@ User-facing documentation for OpenDV.
 | [usage.md](usage.md) | Using the app |
 | [../PRIVACY.md](../PRIVACY.md) | What happens to your data |
 | [../TERMS.md](../TERMS.md) | Terms of service |
+| [../PROVENANCE.md](../PROVENANCE.md) | Where the behaviour came from, and the rules that keep the project safe to redistribute |
 
 ## Scope of this folder
 

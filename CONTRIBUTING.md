@@ -71,10 +71,35 @@ See [PRIVACY.md](PRIVACY.md) for the policy this implements.
 
 ## Independence
 
-This is an independent project. Do not imply affiliation with, or endorsement
-by, any vendor whose product this is comparable to. Do not use another
-vendor's product name, logo, or trademark assets in the code, the interface,
-or the documentation beyond naming what the project is comparable to.
+This project is developed independently of Microsoft. Contributors must not:
+
+- copy Microsoft's source code, documentation prose, UI assets, icons, sample
+  files, or brand assets into this repository;
+- decompile, disassemble, or otherwise inspect Microsoft binaries;
+- use "Power BI", "Microsoft Power BI", "Fluent", or other Microsoft product
+  names in the project's own name, package names, domain, or branding;
+- describe this project as a "clone", "copy", "replica", or "unofficial
+  version" of a Microsoft product.
+
+Referring to a Microsoft product by name in an issue, a comparison, or a
+commit message is fine, as long as it is factual and does not suggest
+affiliation. When you propose a feature, say where the behaviour comes from:
+a public standard, public documentation, or your own design decision.
+
+## Provenance
+
+Every implemented behaviour traces to one of three sources: a public
+standard, public documentation, or an original design decision. Say which, in
+the pull request. Behaviour described in public documentation is fair to
+implement; the text of that documentation and the visual assets of the product
+are not, and neither is anything copied from a binary.
+
+Do not ship vendor sample data files. Do not reproduce a proprietary binary
+file format's internals.
+
+The same rules apply to fonts and icons: a font or asset that is not openly
+licensed for redistribution does not belong in this project, even when it
+looks like a natural fit for the design.
 
 ## License
 

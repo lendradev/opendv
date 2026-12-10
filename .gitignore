@@ -15,17 +15,6 @@ coverage/
 .next/
 target/
 
-# Flutter / Dart
-.dart_tool/
-.packages
-.flutter-plugins
-.flutter-plugins-dependencies
-pubspec.lock
-
-# fvm
-.fvm/
-.fvmrc.json
-
 # Lain-lain
 .DS_Store
 *.log
@@ -39,3 +28,6 @@ CLAUDE.local.md
 
 # Local env overrides
 .env.local
+
+# Local npm config (cache on external SSD)
+.npmrc.local
