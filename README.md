@@ -1,9 +1,8 @@
 # Open Data Visualizer
 
-Open-source application for exploring and visualizing your own data. Connect a
-local file or a database, build a model, write measures, and compose
-interactive reports - a self-hosted alternative in the spirit of Power BI
-Desktop.
+Open-source application for exploring and visualizing your own data. Open a
+file or point at a database, build a model, write measures, and compose
+interactive reports - an alternative in the spirit of Power BI Desktop.
 
 **Status: early development.** The application is not usable yet. See
 [Status](#status) below.
@@ -13,17 +12,18 @@ Desktop.
 Power BI Desktop is powerful but closed-source, cloud-tied, and expensive at
 scale. Tableau Public uploads your data somewhere you did not choose.
 
-OpenDV is self-hosted: you run it on your own machine or your own server, your
-data stays under your control, and there is no account to create and no vendor
-to pay. It runs from Docker, so the whole setup is one command.
+OpenDV runs in your browser and keeps your data on your own machine. Nothing
+is uploaded. It installs like an app, works offline, and runs on any operating
+system that has a current browser. You can host it yourself if you would
+rather not use a hosted service.
 
 ## Design principles
 
-- **Self-hosted.** You run it. No account, no telemetry, no data leaving your
-  infrastructure.
+- **Your data stays yours.** The analysis runs in the browser. Your files are
+  read locally and never sent to a server.
 - **Open format.** Projects are plain, inspectable files, not a proprietary
   binary container.
-- **Engine first.** Analytics correctness (join semantics, aggregation,
+- **Engine first.** Analytical correctness (join semantics, aggregation,
   time intelligence) is not a chart-drawing problem.
 - **Composable.** Real connectors, real transforms, real measures - not a
   wrapper around a static chart library.
@@ -33,7 +33,7 @@ to pay. It runs from Docker, so the whole setup is one command.
 
 Planned, in rough order of delivery:
 
-- Connect to local files and databases
+- Open local files (CSV, Parquet, JSON, SQLite) and connect to databases
 - Data model with relationships and measures
 - A visual canvas with interactive charts
 - Filtering, slicers, and drill-down
@@ -51,10 +51,11 @@ Running from source will look roughly like this:
 ```bash
 git clone https://github.com/lendradev/opendv.git
 cd opendv
-docker compose up -d
+npm install
+npm run dev
 ```
 
-The application is then reachable on the port the compose file publishes.
+The application is then reachable on the local development server.
 
 ## Usage
 
@@ -65,11 +66,9 @@ model, and composing a report.
 
 | Area | Status |
 |---|---|
-| Application shape | decided: self-hostable web application, Docker-first |
+| Application shape | decided: browser-based, installable, offline-capable, any OS |
 | Core architecture | decided |
-| Backend framework | decided |
-| Database | decided |
-| Data / query engine | in progress |
+| Data engine | in progress |
 | Formula language | in progress |
 | Implementation | not started |
 
@@ -84,3 +83,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 [MIT](LICENSE)
+
+Open Data Visualizer is an independent project. It is not affiliated with,
+endorsed by, or sponsored by Microsoft. "Power BI" is a trademark of
+Microsoft, used here only to describe what this project is comparable to.
