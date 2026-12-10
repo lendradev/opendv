@@ -13,6 +13,7 @@ User-facing documentation for OpenDV.
 | [../PRIVACY.md](../PRIVACY.md) | What happens to your data |
 | [../TERMS.md](../TERMS.md) | Terms of service |
 | [../PROVENANCE.md](../PROVENANCE.md) | Where the behaviour came from, and the rules that keep the project safe to redistribute |
+| [release-checklist.md](release-checklist.md) | What to verify before a release |
 
 ## Scope of this folder
 
