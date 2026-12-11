@@ -47,3 +47,6 @@ CLAUDE.local.md
 
 # Local npm config (cache on external SSD)
 .npmrc.local
+
+# Scratch files produced while working on the project
+.tmp/
