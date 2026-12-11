@@ -177,12 +177,41 @@ export function Workspace() {
   const [propertiesOpen, setPropertiesOpen] = useState(true);
   const [model, setModel] = useState<Model | null>(null);
   const [fields, setFields] = useState<FieldDescriptor[]>(FIELDS);
+  const [rowCounts, setRowCounts] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
   const install = useInstall();
 
   const selected = useMemo(
     () => visuals.find((visual) => visual.id === selectedId) ?? null,
     [visuals, selectedId],
+  );
+
+  // The model panel shows what the model actually holds, so it follows the
+  // loaded model rather than a fixed example.
+  const modelRelationships = useMemo<RelationshipSummary[]>(
+    () =>
+      model
+        ? model.relationships.map((relationship) => ({
+            name: relationship.name,
+            fromTable: relationship.fromTable,
+            fromColumn: relationship.fromColumn,
+            toTable: relationship.toTable,
+            toColumn: relationship.toColumn,
+            crossFilter: relationship.crossFilter,
+          }))
+        : RELATIONSHIPS,
+    [model],
+  );
+
+  const modelMeasures = useMemo(
+    () =>
+      model
+        ? model.measures.map((measure) => ({
+            name: measure.name,
+            expression: measure.expression,
+          }))
+        : MEASURES,
+    [model],
   );
 
   /**
@@ -209,6 +238,7 @@ export function Workspace() {
           calculatedColumns: [],
         };
         setModel(nextModel);
+        setRowCounts({ [table.name]: rows.length });
         setFields(
           columns.map((column) => ({
             name: column.name,
@@ -428,14 +458,15 @@ export function Workspace() {
                 <DataPanel
                   fields={fields}
                   tables={model?.tables.map((table) => table.name) ?? []}
-                  rowCounts={Object.fromEntries(
-                    model?.tables.map((table) => [table.name, 0]) ?? [],
-                  )}
+                  rowCounts={rowCounts}
                   onTableSelect={() => undefined}
                 />
               </>
             ) : (
-              <ModelPanel relationships={RELATIONSHIPS} measures={MEASURES} />
+              <ModelPanel
+                relationships={modelRelationships}
+                measures={modelMeasures}
+              />
             )}
           </aside>
         )}
@@ -452,7 +483,7 @@ export function Workspace() {
           <aside className="border-border w-72 shrink-0 overflow-hidden border-l">
             <PropertiesPane
               spec={selected ? selected.spec : null}
-              fields={FIELDS}
+              fields={fields}
               onBindingChange={handleBindingChange}
             />
           </aside>
