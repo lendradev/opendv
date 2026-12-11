@@ -29,6 +29,7 @@ import { resolveQueryPlan } from "@/src/engine/resolver";
 import type { Model } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
 import { DataPanel } from "@/components/report/data-panel";
+import { FieldList } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
 import { PropertiesPane } from "@/components/report/properties";
 import {
@@ -178,6 +179,7 @@ export function Workspace() {
   const [model, setModel] = useState<Model | null>(null);
   const [fields, setFields] = useState<FieldDescriptor[]>(FIELDS);
   const [rowCounts, setRowCounts] = useState<Record<string, number>>({});
+  const [pendingField, setPendingField] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const install = useInstall();
 
@@ -286,6 +288,7 @@ export function Workspace() {
 
   const handleBindingChange = useCallback(
     (slot: string, role: string, field: string | null) => {
+      setPendingField(null);
       setVisuals((current) =>
         current.map((visual) => {
           if (visual.id !== selectedId) return visual;
@@ -422,8 +425,8 @@ export function Workspace() {
 
       <div className="flex min-h-0 flex-1">
         {rail === "report" ? (
-          <aside className="border-border hidden w-64 shrink-0 overflow-hidden border-r md:block">
-            <div className="text-muted-foreground flex h-full flex-col p-4">
+          <aside className="border-border hidden w-64 shrink-0 flex-col overflow-hidden border-r md:flex">
+            <div className="text-muted-foreground flex flex-col p-4">
               <p className="text-sm font-medium text-foreground">Report</p>
               <p className="mt-1 text-xs">
                 Select a visual on the canvas to change its fields. The
@@ -449,6 +452,18 @@ export function Workspace() {
                   </li>
                 ))}
               </ul>
+            </div>
+            <div className="border-border min-h-0 flex-1 overflow-auto border-t">
+              <p className="text-muted-foreground px-4 pt-3 text-xs">
+                Drag a field onto a slot to bind it.
+              </p>
+              <FieldList
+                fields={fields}
+                selected={pendingField}
+                onSelect={(field) =>
+                  setPendingField((current) => (current === field ? null : field))
+                }
+              />
             </div>
           </aside>
         ) : (
@@ -485,7 +500,9 @@ export function Workspace() {
             <PropertiesPane
               spec={selected ? selected.spec : null}
               fields={fields}
+              pendingField={pendingField}
               onBindingChange={handleBindingChange}
+              onPendingUsed={() => setPendingField(null)}
             />
           </aside>
         ) : null}

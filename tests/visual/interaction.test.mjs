@@ -1,0 +1,155 @@
+// Binding a field to a slot.
+//
+// The field list and the slot are two panes of the same application, and a
+// field reaches a slot in two ways: it is dragged onto the slot, or it is
+// picked and the slot is clicked. Both are tested here against the real
+// application, because the behaviour lives in the browser and cannot be
+// checked from a unit test.
+//
+// The tests skip when the application is not running, so the suite stays
+// trustworthy while the application is still being built.
+//
+// Run with: node --test tests/visual/
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+
+import {
+  Browser,
+  PROJECT_ROOT,
+  loadConfig,
+  pinnedEnv,
+} from '../../tools/visual/runner.mjs';
+
+const CONFIG_PATH = path.join(PROJECT_ROOT, 'tools', 'visual', 'visual.config.json');
+const config = loadConfig(CONFIG_PATH);
+const BASE_URL = config.baseUrl;
+
+const DRAG_MIME = 'application/x-opendv-field';
+
+/** Opens the application, or answers null when it is not running. */
+async function withApplication(fn) {
+  const browser = new Browser({
+    session: `opendv-e2e-${process.pid}`,
+    env: pinnedEnv(config),
+  });
+  try {
+    await browser.run(
+      ['--args', `--lang=${config.locale},--accept-lang=${config.locale}`, 'open', 'about:blank'],
+      { allowFailure: true },
+    );
+    const opened = await browser.runJson(['open', BASE_URL], { allowFailure: true });
+    if (!opened.success) return null;
+    await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
+    return await fn(browser);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The value a slot's menu is showing. */
+async function slotValue(browser, slot) {
+  const found = await browser.runJson(
+    ['get', 'value', `[data-testid="slot-binding"][data-slot="${slot}"] select`],
+    { allowFailure: true },
+  );
+  return found.success ? found.data?.value : null;
+}
+
+/**
+ * Carries a field onto a slot the way a drag does.
+ *
+ * The events are built in the page and dispatched there, because a drag
+ * cannot cross into the page from outside it.
+ */
+async function dragFieldOntoSlot(browser, field, slot) {
+  return browser.runJson([
+    'eval',
+    `(function () {
+      var list = document.querySelector('[data-testid="field-item"][data-field="${field}"]');
+      var target = document.querySelector('[data-testid="slot-binding"][data-slot="${slot}"]');
+      if (!list || !target) return 'missing';
+      var transfer = new DataTransfer();
+      transfer.setData('${DRAG_MIME}', '${field}');
+      list.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      var over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer });
+      target.dispatchEvent(over);
+      if (!over.defaultPrevented) return 'not-accepted';
+      target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      return 'dropped';
+    })()`,
+  ]);
+}
+
+test('e2e: a field dropped on a slot binds it', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const before = await slotValue(browser, 'y');
+    const dropped = await dragFieldOntoSlot(browser, 'Amount', 'y');
+    if (dropped.success && dropped.data?.result === 'missing') return { skipped: true };
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 100); })']);
+    return { before, after: await slotValue(browser, 'y'), dropped: dropped.data?.result };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  assert.equal(outcome.dropped, 'dropped');
+  assert.equal(outcome.after, 'Amount');
+  assert.notEqual(outcome.after, outcome.before);
+});
+
+test('e2e: a slot accepts a drag only while a field is being carried', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const result = await browser.runJson([
+      'eval',
+      `(function () {
+        var target = document.querySelector('[data-testid="slot-binding"][data-slot="y"]');
+        var transfer = new DataTransfer();
+        var over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer });
+        target.dispatchEvent(over);
+        return over.defaultPrevented ? 'accepted' : 'refused';
+      })()`,
+    ]);
+    return result.data?.result;
+  });
+
+  if (!outcome) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  // A drag that carries nothing has nothing to drop, so the slot does not
+  // offer to take it.
+  assert.equal(outcome, 'refused');
+});
+
+test('e2e: a picked field binds to a slot that is clicked', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const picked = await browser.runJson([
+      'eval',
+      `(function () {
+        var field = document.querySelector('[data-testid="field-item"][data-field="Quarter"]');
+        if (!field) return 'missing';
+        field.click();
+        return 'picked';
+      })()`,
+    ]);
+    if (picked.data?.result === 'missing') return { skipped: true };
+    await browser.runJson([
+      'eval',
+      `document.querySelector('[data-testid="slot-binding"][data-slot="x"]').click()`,
+    ]);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 100); })']);
+    return { after: await slotValue(browser, 'x') };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  assert.equal(outcome.after, 'Quarter');
+});

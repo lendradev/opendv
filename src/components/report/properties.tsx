@@ -9,12 +9,23 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { DRAG_MIME } from "@/components/report/field-list";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
 
 export interface PropertiesPaneProps {
   spec: VisualSpec | null;
   fields: FieldDescriptor[];
+  /**
+   * The field the user has picked in the field list.
+   *
+   * A slot binds it when it is clicked, which is the way in for anyone who
+   * cannot drag: the list is the source and the slot is the target, and
+   * either of them can be reached with the keyboard.
+   */
+  pendingField?: string | null;
   onBindingChange: (slot: string, role: string, field: string | null) => void;
+  /** Called when a slot binds the picked field, so the pick is cleared. */
+  onPendingUsed?: () => void;
 }
 
 /** The slots a visual of each kind offers, in the order they are shown. */
@@ -45,7 +56,9 @@ const SLOTS_BY_TYPE: Record<string, { slot: string; role: string; label: string 
 export function PropertiesPane({
   spec,
   fields,
+  pendingField,
   onBindingChange,
+  onPendingUsed,
 }: PropertiesPaneProps) {
   if (!spec) {
     return (
@@ -71,8 +84,9 @@ export function PropertiesPane({
 
       <div className="flex-1 overflow-auto p-4">
         <p className="text-muted-foreground mb-3 text-xs">
-          Drag a field into a slot. The slot decides how the field is used: an
-          axis groups, a value aggregates.
+          Drag a field into a slot, or pick a field on the left and click the
+          slot. The slot decides how the field is used: an axis groups, a
+          value aggregates.
         </p>
 
         <div className="flex flex-col gap-3">
@@ -86,7 +100,9 @@ export function PropertiesPane({
                 label={slot.label}
                 field={binding?.field ?? null}
                 fields={fields}
+                pendingField={pendingField ?? null}
                 onChange={onBindingChange}
+                onPendingUsed={onPendingUsed}
               />
             );
           })}
@@ -102,7 +118,10 @@ interface SlotBindingProps {
   label: string;
   field: string | null;
   fields: FieldDescriptor[];
+  /** The field picked in the field list, waiting for a slot. */
+  pendingField: string | null;
   onChange: (slot: string, role: string, field: string | null) => void;
+  onPendingUsed?: () => void;
 }
 
 function SlotBinding({
@@ -111,17 +130,50 @@ function SlotBinding({
   label,
   field,
   fields,
+  pendingField,
   onChange,
+  onPendingUsed,
 }: SlotBindingProps) {
   const id = `slot-${slot}`;
   const grouped = groupFields(fields);
+  const [over, setOver] = React.useState(false);
+  // A picked field is offered to the slot, so the user can see what a click
+  // would do before making it.
+  const offered = pendingField !== null && pendingField !== field;
 
   return (
     <div
       data-testid="slot-binding"
       data-slot={slot}
       data-role={role}
-      className="border-border rounded-md border p-2"
+      onDragOver={(event) => {
+        // The drop is only offered when a field is being carried, so that
+        // dragging something else over a slot does not light it up.
+        if (!event.dataTransfer.types.includes(DRAG_MIME)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setOver(false);
+        const dropped = event.dataTransfer.getData(DRAG_MIME);
+        if (!dropped) return;
+        onChange(slot, role, dropped);
+      }}
+      onClick={() => {
+        if (!pendingField) return;
+        onChange(slot, role, pendingField);
+        onPendingUsed?.();
+      }}
+      className={cn(
+        "rounded-md border p-2 transition-colors",
+        over
+          ? "border-ring bg-accent/60 ring-ring/20 ring-2"
+          : "border-border",
+        offered && "border-ring/60 cursor-pointer",
+      )}
     >
       <label
         htmlFor={id}
