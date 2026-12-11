@@ -18,6 +18,17 @@ export interface CompiledQuery {
   params: unknown[];
 }
 
+/**
+ * The names the result columns carry.
+ *
+ * A computed column has no name of its own in the result - DuckDB calls
+ * `SUM("Amount")` something like `sum("Amount")` - so every selected
+ * expression is given an alias. The alias is what the reader looks for, so
+ * it has to be the same on both sides.
+ */
+export const GROUP_ALIAS_PREFIX = 'group_';
+export const VALUE_ALIAS_PREFIX = 'value_';
+
 /** Compiles a plan into SQL and its bound parameters. */
 export function compilePlan(plan: QueryPlan): CompiledQuery {
   const params: unknown[] = [];
@@ -29,7 +40,16 @@ export function compilePlan(plan: QueryPlan): CompiledQuery {
   const groupExpressions = plan.groups.map((group) => group.expression);
   const valueExpressions = plan.values.map((value) => value.expression);
 
-  const selectParts = [...groupExpressions, ...valueExpressions];
+  const selectParts = [
+    ...plan.groups.map(
+      (group, index) =>
+        `${group.expression} AS ${quoteIdentifier(`${GROUP_ALIAS_PREFIX}${index}`)}`,
+    ),
+    ...plan.values.map(
+      (value, index) =>
+        `${value.expression} AS ${quoteIdentifier(`${VALUE_ALIAS_PREFIX}${index}`)}`,
+    ),
+  ];
   const select =
     selectParts.length > 0 ? selectParts.join(', ') : quoteIdentifier(plan.baseTable) + '.*';
 

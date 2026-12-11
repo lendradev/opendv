@@ -8,9 +8,9 @@ import '../../tests/loader.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Model } from '../../engine/model';
-import { resolveQueryPlan, type VisualSpec } from '../../engine/resolver';
-import { compilePlan } from '../../engine/sql';
+import type { Model } from '../../src/engine/model';
+import { resolveQueryPlan, type VisualSpec } from '../../src/engine/resolver';
+import { compilePlan } from '../../src/engine/sql';
 
 const MODEL: Model = {
   tables: [
@@ -42,9 +42,23 @@ test('a grouped plan compiles to a grouped query', () => {
       { slot: 'y', role: 'value', field: 'Amount' },
     ]),
   );
-  assert.match(compiled.sql, /SELECT "Region", SUM\("Amount"\)/);
+  assert.match(compiled.sql, /SELECT "Region" AS "group_0", SUM\("Amount"\) AS "value_0"/);
   assert.match(compiled.sql, /FROM "Sales"/);
   assert.match(compiled.sql, /GROUP BY "Region"/);
+});
+
+test('every selected expression carries an alias the reader can look for', () => {
+  // A computed column has no name of its own in the result, so the plan
+  // gives it one. Without the alias the reader would have to guess what
+  // DuckDB called the column.
+  const compiled = compilePlan(
+    planOf([
+      { slot: 'x', role: 'axis', field: 'Region' },
+      { slot: 'y', role: 'value', field: 'Amount' },
+    ]),
+  );
+  assert.match(compiled.sql, /AS "group_0"/);
+  assert.match(compiled.sql, /AS "value_0"/);
 });
 
 test('a filter value is bound, never spliced into the SQL', () => {

@@ -7,17 +7,19 @@
 // This is the seam that lets the model, the report, and the canvas be
 // replaced independently.
 
-/** The role a binding plays inside a visual. */
+/**
+ * The role a binding plays inside a visual.
+ *
+ * The vocabulary is the one the resolver knows, so a spec that uses it can
+ * be handed to the resolver without a translation step.
+ */
 export type SlotRole =
   | "axis"
-  | "axis2"
   | "value"
   | "series"
   | "legend"
-  | "color"
-  | "size"
-  | "tooltip"
   | "filter"
+  | "tooltip"
   | "detail";
 
 export interface SlotBinding {
