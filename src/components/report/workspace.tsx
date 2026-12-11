@@ -12,6 +12,7 @@ import { useCallback, useMemo, useState } from "react";
 import {
   BarChart3,
   Database,
+  Download,
   Moon,
   Network,
   PanelRight,
@@ -21,6 +22,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { DataSource, type LoadedTable } from "@/components/report/data-source";
+import { useInstall } from "@/components/pwa/use-install";
+import { engineOnce } from "@/lib/engine/client";
+import { resolveQueryPlan } from "@/src/engine/resolver";
+import type { Model } from "@/src/engine/model";
+import { runVisual } from "@/lib/visual/run";
 import { DataPanel } from "@/components/report/data-panel";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
 import { PropertiesPane } from "@/components/report/properties";
@@ -168,10 +175,83 @@ export function Workspace() {
   );
   const [dark, setDark] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const [model, setModel] = useState<Model | null>(null);
+  const [fields, setFields] = useState<FieldDescriptor[]>(FIELDS);
+  const [error, setError] = useState<string | null>(null);
+  const install = useInstall();
 
   const selected = useMemo(
     () => visuals.find((visual) => visual.id === selectedId) ?? null,
     [visuals, selectedId],
+  );
+
+  /**
+   * Reads a file into the engine and rebuilds the model around it.
+   *
+   * The model is rebuilt from the file's own columns, so the slots on the
+   * right offer the fields that are actually there.
+   */
+  const handleLoaded = useCallback(
+    async (tables: LoadedTable[]) => {
+      const table = tables[0];
+      if (!table) return;
+      try {
+        const handle = await engineOnce();
+        const rows = await handle.rows(table.name);
+        const columns = table.columns.map((column) => ({
+          name: column.name,
+          type: column.type,
+        }));
+        const nextModel: Model = {
+          tables: [{ name: table.name, columns }],
+          relationships: [],
+          measures: [],
+          calculatedColumns: [],
+        };
+        setModel(nextModel);
+        setFields(
+          columns.map((column) => ({
+            name: column.name,
+            table: table.name,
+            kind: "column" as const,
+            type: column.type,
+          })),
+        );
+        setError(null);
+
+        // The mock visuals describe a table that does not exist yet, so the
+        // canvas is replaced with one visual bound to the real fields.
+        const numeric = columns.find((column) => column.type === 'number');
+        const categorical = columns.find((column) => column.type !== 'number');
+        const first = {
+          id: "loaded-visual",
+          spec: {
+            type: "bar",
+            title: `${table.name} by ${categorical?.name ?? "column"}`,
+            bindings: [
+              ...(categorical
+                ? [{ slot: "x", role: "axis" as const, field: categorical.name }]
+                : []),
+              ...(numeric
+                ? [{ slot: "y", role: "value" as const, field: numeric.name }]
+                : []),
+            ],
+          },
+          state: { kind: "loading", message: "Running the query" } as VisualState,
+          column: 1,
+          row: 1,
+          width: 3,
+          height: 2,
+        };
+        setVisuals([first]);
+        setSelectedId(first.id);
+      } catch (caught: unknown) {
+        setError(
+          caught instanceof Error ? caught.message : "The file could not be read.",
+        );
+      }
+    },
+    [],
   );
 
   const handleBindingChange = useCallback(
@@ -195,9 +275,48 @@ export function Workspace() {
     [selectedId],
   );
 
+  /**
+   * Runs every visual against the model and puts the results back.
+   *
+   * The visuals are run one after another rather than all at once: the
+   * engine has one connection, and a queue keeps the memory use flat on a
+   * machine that is already busy.
+   */
+  const refresh = useCallback(async () => {
+    if (!model || visuals.length === 0) return;
+    const handle = await engineOnce();
+    const baseTable = model.tables[0]?.name;
+    if (!baseTable) return;
+
+    const updated: CanvasVisual[] = [];
+    for (const visual of visuals) {
+      try {
+        const data = await runVisual(handle, model, visual.spec, baseTable);
+        updated.push({ ...visual, state: { kind: "ready", data } });
+      } catch (caught: unknown) {
+        updated.push({
+          ...visual,
+          state: {
+            kind: "error",
+            message:
+              caught instanceof Error
+                ? caught.message
+                : "The query could not be run.",
+          },
+        });
+      }
+    }
+    setVisuals(updated);
+  }, [model, visuals]);
+
   React.useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
+
+  React.useEffect(() => {
+    if (!model) return;
+    void refresh();
+  }, [model, refresh]);
 
   return (
     <div className="bg-background text-foreground flex h-screen flex-col">
@@ -231,6 +350,26 @@ export function Workspace() {
 
         <div className="flex-1" />
 
+        {error ? (
+          <p
+            role="alert"
+            data-testid="workspace-error"
+            className="text-destructive max-w-md truncate text-xs"
+          >
+            {error}
+          </p>
+        ) : null}
+
+        {install.canInstall ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void install.install()}
+          >
+            <Download />
+            Install
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="icon"
@@ -284,12 +423,17 @@ export function Workspace() {
         ) : (
           <aside className="border-border w-64 shrink-0 overflow-hidden border-r">
             {rail === "data" ? (
-              <DataPanel
-                fields={FIELDS}
-                tables={["Sales", "Products"]}
-                rowCounts={{ Sales: 1284, Products: 96 }}
-                onTableSelect={() => undefined}
-              />
+              <>
+                <DataSource onLoaded={handleLoaded} onError={setError} />
+                <DataPanel
+                  fields={fields}
+                  tables={model?.tables.map((table) => table.name) ?? []}
+                  rowCounts={Object.fromEntries(
+                    model?.tables.map((table) => [table.name, 0]) ?? [],
+                  )}
+                  onTableSelect={() => undefined}
+                />
+              </>
             ) : (
               <ModelPanel relationships={RELATIONSHIPS} measures={MEASURES} />
             )}

@@ -38,8 +38,16 @@ OpenDV is installable. Once released, a browser will offer to install it, and
 it will behave like a regular application: its own window, its own icon in
 the launcher, and no browser tabs.
 
+Installing needs a secure origin, which means `https://` or `localhost`. A
+deployment served over plain HTTP cannot be installed, and the browser will
+not offer it.
+
 It also works offline. Once loaded, the application keeps working without a
-network connection, including the analysis itself.
+network connection, including the analysis itself. The WebAssembly engine is
+around 40 MB and is fetched the first time you open a file, so the first
+visit needs a network connection and later visits do not.
+
+[usage.md](usage.md) describes how to install it on each platform.
 
 ## Host it yourself
 

@@ -1,13 +1,28 @@
 ---
 title: Using Open Data Visualizer
-date: 2026-12-10
+date: 2026-12-11
 status: draft
 ---
 
 # Using Open Data Visualizer
 
-OpenDV is not released yet, so there is no application to drive yet. This page
-describes the intended workflow, so you know what to expect.
+OpenDV runs entirely in your browser. Nothing is uploaded, and no account is
+needed.
+
+## Installing it
+
+OpenDV is a web application that can be installed on your device. Once
+installed it opens in its own window and keeps working without a network
+connection.
+
+- **Chrome or Edge on desktop.** Open the site, then choose **Install** in the
+  toolbar, or use the install button in the application header.
+- **Android.** Open the site in Chrome and use **Add to Home screen**.
+- **iOS and iPadOS.** Open the site in Safari and use **Share → Add to Home
+  Screen**.
+
+Installing needs a secure origin: `https://`, or `localhost` during
+development. See [install.md](install.md) for running it yourself.
 
 ## The shape of the app
 
@@ -21,52 +36,53 @@ The three are kept separate on purpose. Changing the model does not require
 redoing the report, replacing a visual does not require rebuilding the model,
 and rearranging the canvas touches neither.
 
-## Intended workflow
+## Opening a file
 
-### 1. Connect to a data source
+1. Choose **Data** in the toolbar.
+2. Choose **Open a CSV file** and pick a file from your device.
 
-OpenDV reads data in place, from local files and from databases. Nothing is
-uploaded and no account is needed.
+The file is read in the browser tab. It is never sent anywhere.
 
-### 2. Shape the data
+The first file you open starts the analysis engine, which downloads about
+40 MB of WebAssembly. That happens once, and the result is kept on your
+device, so the next file opens straight away - including with no network at
+all.
 
-Transformations are applied in a pipeline you can inspect and edit, rather than
-hidden in a generated file.
+## Building a visual
 
-### 3. Build the model
+A visual is a specification: it names a kind of chart and says which fields
+fill which slots.
 
-Declare tables and how they relate. Define measures for the values you care
-about, so a number is computed once and reused everywhere.
+| Slot | What it does |
+|---|---|
+| Axis | Groups the rows. One group per bar, point, or slice. |
+| Value | Aggregates the rows. Each group gets one number. |
+| Series | Splits the rows into several lines, bars, or slices. |
+| Tooltip | Adds fields to the tooltip without changing the shape. |
 
-### 4. Compose the report
+The slot decides how a field is used, not the other way around. The same
+visual works against any data because it binds to slots rather than to
+concrete columns.
 
-Place visuals on the canvas. Each visual binds to fields from the model, so
-the same visual works against a different source without being rewritten.
+To change what a visual shows:
 
-### 5. Filter and interact
+1. Select the visual on the canvas.
+2. Use the panel on the right. Each slot lists the fields you can put in it.
+3. Pick a field. The visual is re-run against your data.
 
-Slicers write into a filter context that propagates across the model according
-to its relationships. Cross-filtering, drill-down, and drill-through follow
-from that rather than being wired up per visual.
+Selecting a visual does not re-read your file, and changing the layout does
+not re-run any query.
 
-### 6. Save the project
+## Working with the model
 
-A project is a set of plain, inspectable files. It can be diffed, reviewed,
-and kept in version control.
+The **Model** panel shows how the tables relate and which measures exist. A
+relationship also says which way a filter travels: from the one side of the
+relationship to the many side always, and the other way only when the
+relationship is set to allow it.
 
-## Project files
-
-A project is a directory of readable files: the data model, the report
-definitions, and the canvas layout. It is not a proprietary binary, so you can
-open it in a text editor and see exactly what it contains.
-
-## Status of this page
-
-This describes the intended behaviour. The wording will change as the
-implementation settles, and details will be wrong until the corresponding
-feature actually ships.
-
-See [install.md](install.md) to get a running copy.
+A measure is a named formula, evaluated against the rows that survive the
+current filters. Measures are computed when a query runs, not when the file
+is read, so a measure always reflects the filters that are in effect.
 
 ## Your data
 

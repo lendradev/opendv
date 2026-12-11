@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Open Data Visualizer">
+  <rect width="512" height="512" rx="96" fill="#171717" />
+  <rect x="104" y="280" width="56" height="128" rx="8" fill="#338ced" />
+  <rect x="196" y="184" width="56" height="224" rx="8" fill="#00a888" />
+  <rect x="288" y="232" width="56" height="176" rx="8" fill="#e76624" />
+  <rect x="380" y="120" width="56" height="288" rx="8" fill="#d28e05" />
+</svg>
