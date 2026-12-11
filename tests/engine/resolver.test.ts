@@ -10,15 +10,15 @@ import '../../tests/loader.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Model } from '../../engine/model';
-import { validateProject } from '../../engine/model';
+import type { Model } from '../../src/engine/model';
+import { validateProject } from '../../src/engine/model';
 import {
   resolveQueryPlan,
   ResolverError,
   type FilterContext,
   type VisualSpec,
-} from '../../engine/resolver';
-import { compilePlan } from '../../engine/sql';
+} from '../../src/engine/resolver';
+import { compilePlan } from '../../src/engine/sql';
 
 const MODEL: Model = {
   tables: [

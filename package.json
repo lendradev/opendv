@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/enforce-font-policy.mjs out",
+    "build": "next build && node scripts/bundle-engine.mjs && node scripts/copy-engine-assets.mjs && node scripts/stamp-cache-version.mjs && node scripts/enforce-font-policy.mjs out",
     "start": "node scripts/serve-export.mjs out",
     "typecheck": "tsc --noEmit",
+    "icons": "node scripts/generate-icons.mjs",
     "test": "node --import ./tests/loader.mjs --test --test-isolation=none \"tests/engine/*.test.ts\"",
     "test:visual": "node --test --test-isolation=none \"tests/visual/*.test.mjs\"",
     "test:visual:update": "node tools/visual/run-visual.mjs --update"

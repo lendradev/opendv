@@ -12,6 +12,14 @@
 //
 // Nothing here sends anything anywhere. The worker only reads requests.
 
+// The version of the cached files.
+//
+// A cache that is never invalidated serves a stale engine for as long as the
+// browser keeps it, and a stale engine is worse than no engine: it fails in
+// ways that look like the application's bugs. The version is therefore
+// derived from the build, so a new deployment is a new cache.
+//
+// The build writes the version into this file.
 const VERSION = "opendv-v1";
 const SHELL_CACHE = `${VERSION}-shell`;
 const ENGINE_CACHE = `${VERSION}-engine`;

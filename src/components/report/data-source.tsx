@@ -1,0 +1,114 @@
+"use client";
+
+// The data source.
+//
+// A file the user opens stays on their device. It is read into memory, handed
+// to the WebAssembly engine, and the engine answers queries about it. There
+// is no upload step anywhere in this file, and there is no endpoint to
+// upload to.
+
+import * as React from "react";
+import { useCallback, useRef, useState } from "react";
+import { FileUp, Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { engineOnce, type EngineHandle, type EngineRow } from "@/lib/engine/client";
+import type { ColumnType } from "@/src/engine/model";
+
+export interface LoadedTable {
+  name: string;
+  rowCount: number;
+  columns: { name: string; type: ColumnType }[];
+}
+
+export interface DataSourceProps {
+  onLoaded: (tables: LoadedTable[]) => void;
+  onError: (message: string) => void;
+}
+
+export function DataSource({ onLoaded, onError }: DataSourceProps) {
+  const input = useRef<HTMLInputElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [engine, setEngine] = useState<EngineHandle | null>(null);
+
+  const handleFile = useCallback(
+    async (file: File) => {
+      setBusy(true);
+      try {
+        const handle = engine ?? (await engineOnce());
+        setEngine(handle);
+
+        const text = await file.text();
+        const name = file.name.replace(/\.[^.]+$/, "");
+        await handle.loadCsv(name, text);
+
+        const rows = await handle.rows(name);
+        onLoaded([
+          {
+            name,
+            rowCount: rows.length,
+            columns: inferColumns(rows),
+          },
+        ]);
+      } catch (error: unknown) {
+        onError(
+          error instanceof Error
+            ? error.message
+            : "The file could not be read.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [engine, onLoaded, onError],
+  );
+
+  return (
+    <div className="p-4">
+      <input
+        ref={input}
+        type="file"
+        accept=".csv,text/csv"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleFile(file);
+          event.target.value = "";
+        }}
+      />
+      <Button
+        variant="outline"
+        className="w-full"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <FileUp />}
+        {busy ? "Reading the file" : "Open a CSV file"}
+      </Button>
+      <p className="text-muted-foreground mt-2 text-xs">
+        The file is read in this browser tab and never leaves the device.
+      </p>
+    </div>
+  );
+}
+
+/** Works out a column's type from the values it holds. */
+function inferColumns(
+  rows: EngineRow[],
+): { name: string; type: ColumnType }[] {
+  if (rows.length === 0) return [];
+  const names = Object.keys(rows[0]);
+  return names.map((name) => {
+    const values = rows
+      .slice(0, 50)
+      .map((row) => row[name])
+      .filter((value) => value !== null && value !== undefined);
+    const allNumbers = values.every((value) => typeof value === 'number');
+    const allBooleans = values.every((value) => typeof value === 'boolean');
+    return {
+      name,
+      type: allNumbers ? 'number' : allBooleans ? 'boolean' : 'string',
+    };
+  });
+}
