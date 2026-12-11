@@ -17,7 +17,9 @@ import {
   Moon,
   Network,
   PanelRight,
+  Redo2,
   Sun,
+  Undo2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,7 @@ import { validateProject } from "@/src/engine/model";
 import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
 import { loadReport, saveReport, clearReport } from "@/lib/report/storage";
+import { History, type ReportState } from "@/lib/report/history";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
@@ -215,6 +218,90 @@ export function Workspace() {
   const [sources, setSources] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const install = useInstall();
+
+  /**
+   * The steps of the report that can be taken back.
+   *
+   * The history is held in a ref because it is not drawn: it is a record of
+   * what the user did. A change is recorded at the place it is made rather
+   * than by watching the state, because the state also changes when the
+   * queries are run, and running a query is not something to take back.
+   */
+  const history = React.useRef(new History());
+  const [historyState, setHistoryState] = useState({
+    canUndo: false,
+    canRedo: false,
+  });
+
+  /** Records a change the user made. */
+  const record = React.useCallback(() => {
+    history.current.record({
+      model,
+      visuals: visuals.map((visual) => ({
+        id: visual.id,
+        spec: visual.spec,
+        column: visual.column,
+        row: visual.row,
+        width: visual.width,
+        height: visual.height,
+      })),
+      fields,
+    });
+    setHistoryState({
+      canUndo: history.current.canUndo(),
+      canRedo: history.current.canRedo(),
+    });
+  }, [model, visuals, fields]);
+
+  // A change is recorded when the report changes. The result of running
+  // the queries is not a change the user made, and it does not count as
+  // one: the report is compared through what it says, and running a query
+  // does not change what it says.
+  React.useEffect(() => {
+    record();
+  }, [record]);
+
+  /** Puts the report back as it was, or as it will be. */
+  const applyState = React.useCallback((state: ReportState | null) => {
+    if (!state) return;
+    setModel(state.model);
+    setVisuals(
+      state.visuals.map((visual) => ({
+        ...visual,
+        state: { kind: "loading", message: "Running the query" } as VisualState,
+      })),
+    );
+    setFields(state.fields);
+    setSelectedId(state.visuals[0]?.id ?? null);
+    setHistoryState({
+      canUndo: history.current.canUndo(),
+      canRedo: history.current.canRedo(),
+    });
+  }, []);
+
+  const undo = React.useCallback(() => {
+    applyState(history.current.undo());
+  }, [applyState]);
+
+  const redo = React.useCallback(() => {
+    applyState(history.current.redo());
+  }, [applyState]);
+
+  // The keyboard shortcuts are the ones every editor answers to.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      if (event.shiftKey) {
+        redo();
+      } else {
+        undo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo]);
 
   const selected = useMemo(
     () => visuals.find((visual) => visual.id === selectedId) ?? null,
@@ -677,6 +764,27 @@ export function Workspace() {
         </nav>
 
         <div className="flex-1" />
+
+        <Button
+          data-testid="undo"
+          variant="ghost"
+          size="icon"
+          disabled={!historyState.canUndo}
+          onClick={undo}
+          aria-label="Undo the last change"
+        >
+          <Undo2 />
+        </Button>
+        <Button
+          data-testid="redo"
+          variant="ghost"
+          size="icon"
+          disabled={!historyState.canRedo}
+          onClick={redo}
+          aria-label="Redo the change that was taken back"
+        >
+          <Redo2 />
+        </Button>
 
         {model ? (
           <Button

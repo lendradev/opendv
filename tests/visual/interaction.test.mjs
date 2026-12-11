@@ -192,6 +192,58 @@ test('e2e: a visual is added to the canvas and removed again', async (t) => {
   assert.equal(outcome.afterRemove, outcome.before);
 });
 
+test('e2e: a change can be taken back and made again', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const before = await visualCount(browser);
+
+    await browser.runJson(['click', '[data-testid="add-visual"]'], { allowFailure: true });
+    const added = await browser.runJson(
+      ['click', '[data-testid="add-visual-line"]'],
+      { allowFailure: true },
+    );
+    if (!added.success) return { skipped: true };
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const afterAdd = await visualCount(browser);
+
+    await browser.runJson(['press', 'Control+z'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const afterUndo = await visualCount(browser);
+
+    await browser.runJson(['press', 'Control+Shift+z'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const afterRedo = await visualCount(browser);
+
+    // The buttons say what they can do, so the user does not have to try.
+    const buttons = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var undo = document.querySelector('[data-testid="undo"]');
+          var redo = document.querySelector('[data-testid="redo"]');
+          return {
+            undo: undo ? undo.disabled : null,
+            redo: redo ? redo.disabled : null,
+          };
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+
+    return { before, afterAdd, afterUndo, afterRedo, buttons: buttons.data?.result };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  assert.equal(outcome.afterAdd, outcome.before + 1);
+  assert.equal(outcome.afterUndo, outcome.before);
+  assert.equal(outcome.afterRedo, outcome.afterAdd);
+  assert.equal(outcome.buttons?.undo, false, 'the change can still be taken back');
+  assert.equal(outcome.buttons?.redo, true, 'the change has been made again');
+});
+
 test('e2e: the report is still there after the page is reloaded', async (t) => {
   const outcome = await withApplication(async (browser) => {
     // A report is made first, so that the test does not depend on what an
@@ -214,20 +266,34 @@ test('e2e: the report is still there after the page is reloaded', async (t) => {
     ], { allowFailure: true });
     if (!opened.success || opened.data?.result !== 'opened') return { skipped: true };
 
-    // The report is written down a moment after it changes.
-    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    // The report is written down a moment after it changes. The wait is
+    // a wait for the writing, not a fixed length of time, because the
+    // engine may still be reading the file.
     const before = await browser.runJson(
       ['eval', `(function () {
         return new Promise(function (resolve) {
-          var request = indexedDB.open('opendv', 1);
-          request.onsuccess = function () {
-            var db = request.result;
-            var read = db.transaction('report', 'readonly').objectStore('report').get('current');
-            read.onsuccess = function () {
-              var value = read.result;
-              resolve(value ? Object.keys(value).sort().join(',') : 'none');
+          var deadline = Date.now() + 20000;
+          function read() {
+            var request = indexedDB.open('opendv', 1);
+            request.onsuccess = function () {
+              var db = request.result;
+              var get = db.transaction('report', 'readonly').objectStore('report').get('current');
+              get.onsuccess = function () {
+                var value = get.result;
+                if (value) {
+                  resolve(Object.keys(value).sort().join(','));
+                  return;
+                }
+                if (Date.now() > deadline) {
+                  resolve('none');
+                  return;
+                }
+                setTimeout(read, 250);
+              };
             };
-          };
+            request.onerror = function () { resolve('error'); };
+          }
+          read();
         });
       })()`],
       { allowFailure: true },
