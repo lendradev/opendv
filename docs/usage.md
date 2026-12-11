@@ -73,6 +73,46 @@ To change what a visual shows:
 Selecting a visual does not re-read your file, and changing the layout does
 not re-run any query.
 
+## Putting a field in a slot
+
+A field reaches a slot in two ways, and both do the same thing:
+
+- **Drag it.** Press a field in the list on the left and drop it on the slot
+  on the right. The slot lights up while a field is over it.
+- **Pick it, then click the slot.** Select a field with a click or with the
+  keyboard, then click the slot. The slot you click is the one that fills.
+
+Dragging is faster once you know it. Picking and clicking works everywhere
+dragging does, including on a touch screen and with the keyboard.
+
+## Adding and removing visuals
+
+The toolbar above the canvas holds the kinds of visual you can add. A new
+visual is bound to the fields that suit it, so it shows something straight
+away: a column of text goes on the axis and a number goes on the value.
+
+To remove a visual, select it and use the bin button on the card, or the
+**Remove** button in the toolbar.
+
+## Taking a change back
+
+Every change to a report can be taken back, and a change taken back can be
+made again.
+
+- **Undo** is `Ctrl+Z` (`Cmd+Z` on macOS).
+- **Redo** is `Ctrl+Shift+Z` (`Cmd+Shift+Z` on macOS).
+- The undo and redo buttons in the header do the same thing, and they are
+  greyed out when there is nothing to take back or to make again.
+
+Running a query is not a change, so it does not fill the history.
+
+## Your report is kept
+
+The report is written down in your browser as you work, and it is still there
+when you close the tab and come back - including with no network at all.
+
+**New report** in the header clears it and starts from nothing.
+
 ## Working with the model
 
 The **Model** panel shows how the tables relate and which measures exist. A
