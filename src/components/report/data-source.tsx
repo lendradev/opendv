@@ -40,7 +40,7 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
         setEngine(handle);
 
         const text = await file.text();
-        const name = file.name.replace(/\.[^.]+$/, "");
+        const name = tableName(file.name.replace(/\.[^.]+$/, ""));
         await handle.loadCsv(name, text);
 
         const rows = await handle.rows(name);
@@ -91,6 +91,23 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
       </p>
     </div>
   );
+}
+
+/**
+ * Turns a file name into a name a table can be given.
+ *
+ * A file is called whatever its owner called it, and a table is named in
+ * the formulas that read it. The name therefore has to be made of the
+ * characters a name in a formula can hold: letters, digits, and
+ * underscores, starting with a letter.
+ */
+export function tableName(fileName: string): string {
+  const cleaned = fileName
+    .replace(/[^A-Za-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/_{2,}/g, "_");
+  if (cleaned === "") return "data";
+  return /^[0-9]/.test(cleaned) ? `t_${cleaned}` : cleaned;
 }
 
 /** Works out a column's type from the values it holds. */

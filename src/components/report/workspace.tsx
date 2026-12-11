@@ -27,6 +27,7 @@ import { useInstall } from "@/components/pwa/use-install";
 import { engineOnce } from "@/lib/engine/client";
 import { resolveQueryPlan } from "@/src/engine/resolver";
 import type { Model } from "@/src/engine/model";
+import type { Column, Measure } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList } from "@/components/report/field-list";
@@ -243,6 +244,20 @@ export function Workspace() {
     [model],
   );
 
+  // The columns of the model, so that a formula can be checked against what
+  // the model actually holds.
+  const modelColumns = useMemo(() => {
+    const map = new Map<string, Map<string, Column>>();
+    for (const table of model?.tables ?? []) {
+      const columns = new Map<string, Column>();
+      for (const column of table.columns) {
+        columns.set(column.name, column);
+      }
+      map.set(table.name, columns);
+    }
+    return map;
+  }, [model]);
+
   /**
    * Reads a file into the engine and rebuilds the model around it.
    *
@@ -395,20 +410,54 @@ export function Workspace() {
   );
 
   /**
+   * Adds a measure to the model.
+   *
+   * A measure is a field like any other once it exists, so it also appears
+   * in the field list and can be put on a slot.
+   */
+  const handleAddMeasure = useCallback(
+    (measure: Measure) => {
+      setModel((current) =>
+        current
+          ? { ...current, measures: [...current.measures, measure] }
+          : current,
+      );
+      setFields((existing) => [
+        ...existing,
+        {
+          name: measure.name,
+          table: model?.tables[0]?.name ?? "",
+          kind: "measure" as const,
+          type: "number",
+        },
+      ]);
+    },
+    [model],
+  );
+
+  /**
    * Runs every visual against the model and puts the results back.
    *
    * The visuals are run one after another rather than all at once: the
    * engine has one connection, and a queue keeps the memory use flat on a
    * machine that is already busy.
+   *
+   * The visuals are read from a ref rather than from the state, because the
+   * result of the run replaces them. Reading them from the state would make
+   * this function depend on its own output, and the run would never stop.
    */
+  const visualsRef = React.useRef<CanvasVisual[]>(visuals);
+  visualsRef.current = visuals;
+
   const refresh = useCallback(async () => {
-    if (!model || visuals.length === 0) return;
+    const current = visualsRef.current;
+    if (!model || current.length === 0) return;
     const handle = await engineOnce();
     const baseTable = model.tables[0]?.name;
     if (!baseTable) return;
 
     const updated: CanvasVisual[] = [];
-    for (const visual of visuals) {
+    for (const visual of current) {
       try {
         const data = await runVisual(handle, model, visual.spec, baseTable);
         updated.push({ ...visual, state: { kind: "ready", data } });
@@ -426,16 +475,29 @@ export function Workspace() {
       }
     }
     setVisuals(updated);
-  }, [model, visuals]);
+  }, [model]);
 
   React.useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  // The queries are run when the model changes, and again when the
+  // specification of a visual changes. The specification is watched through
+  // its shape rather than through the state that holds it, because the
+  // result of the run replaces that state and would otherwise ask for
+  // another run.
+  const specification = useMemo(
+    () =>
+      visuals
+        .map((visual) => `${visual.id}:${visual.spec.type}:${visual.spec.bindings.map((binding) => `${binding.slot}=${binding.field}`).join(",")}`)
+        .join("|"),
+    [visuals],
+  );
+
   React.useEffect(() => {
     if (!model) return;
     void refresh();
-  }, [model, refresh]);
+  }, [model, refresh, specification]);
 
   return (
     <div className="bg-background text-foreground flex h-screen flex-col">
@@ -568,6 +630,8 @@ export function Workspace() {
               <ModelPanel
                 relationships={modelRelationships}
                 measures={modelMeasures}
+                columns={modelColumns}
+                onAddMeasure={handleAddMeasure}
               />
             )}
           </aside>
