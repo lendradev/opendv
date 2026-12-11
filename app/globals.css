@@ -165,4 +165,20 @@
   samp {
     font-family: var(--font-mono);
   }
+  /*
+   * A reader who has asked the system for less motion gets none of it.
+   *
+   * The rule is global rather than per component, so a transition added
+   * later is covered without the author having to remember it.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
