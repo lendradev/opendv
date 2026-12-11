@@ -24,6 +24,8 @@ export interface PropertiesPaneProps {
    */
   pendingField?: string | null;
   onBindingChange: (slot: string, role: string, field: string | null) => void;
+  /** Called when the aggregation of a value slot is changed. */
+  onAggregationChange?: (slot: string, role: string, aggregation: string | null) => void;
   /** Called when a slot binds the picked field, so the pick is cleared. */
   onPendingUsed?: () => void;
   /** Called when the title of the visual is changed. */
@@ -62,6 +64,7 @@ export function PropertiesPane({
   fields,
   pendingField,
   onBindingChange,
+  onAggregationChange,
   onPendingUsed,
   onTitleChange,
 }: PropertiesPaneProps) {
@@ -122,9 +125,11 @@ export function PropertiesPane({
                 role={slot.role}
                 label={slot.label}
                 field={binding?.field ?? null}
+                aggregation={binding?.aggregation ?? null}
                 fields={fields}
                 pendingField={pendingField ?? null}
                 onChange={onBindingChange}
+                onAggregationChange={onAggregationChange}
                 onPendingUsed={onPendingUsed}
               />
             );
@@ -140,10 +145,13 @@ interface SlotBindingProps {
   role: string;
   label: string;
   field: string | null;
+  /** The aggregation the visual asks for, when it asks for one. */
+  aggregation?: string | null;
   fields: FieldDescriptor[];
   /** The field picked in the field list, waiting for a slot. */
   pendingField: string | null;
   onChange: (slot: string, role: string, field: string | null) => void;
+  onAggregationChange?: (slot: string, role: string, aggregation: string | null) => void;
   onPendingUsed?: () => void;
 }
 
@@ -152,9 +160,11 @@ function SlotBinding({
   role,
   label,
   field,
+  aggregation,
   fields,
   pendingField,
   onChange,
+  onAggregationChange,
   onPendingUsed,
 }: SlotBindingProps) {
   const id = `slot-${slot}`;
@@ -229,8 +239,57 @@ function SlotBinding({
           {describeField(field, fields)}
         </p>
       ) : null}
+      {field && role === "value" && isPlainColumn(field, fields) ? (
+        <div className="mt-1.5">
+          <label
+            htmlFor={`${id}-aggregation`}
+            className="text-muted-foreground mb-1 block text-[10px] font-medium"
+          >
+            Aggregate as
+          </label>
+          <select
+            id={`${id}-aggregation`}
+            data-testid={`slot-aggregation-${slot}`}
+            value={aggregation ?? ""}
+            onChange={(event) =>
+              onAggregationChange?.(
+                slot,
+                role,
+                event.target.value === "" ? null : event.target.value,
+              )
+            }
+            className="border-input bg-background focus-visible:ring-ring h-7 w-full rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <option value="">Sum (the default)</option>
+            {AGGREGATIONS.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** The aggregations a value can be computed with. */
+const AGGREGATIONS = [
+  { value: "sum", label: "Sum" },
+  { value: "avg", label: "Average" },
+  { value: "min", label: "Minimum" },
+  { value: "max", label: "Maximum" },
+  { value: "count", label: "Count" },
+  { value: "distinctCount", label: "Distinct count" },
+];
+
+/** Whether a field is a column rather than a measure. */
+function isPlainColumn(
+  field: string,
+  fields: FieldDescriptor[],
+): boolean {
+  const found = fields.find((entry) => qualifiedName(entry) === field);
+  return found !== undefined && found.kind === "column";
 }
 
 function groupFields(fields: FieldDescriptor[]) {
@@ -249,4 +308,24 @@ function describeField(
   const found = fields.find((entry) => qualifiedName(entry) === field);
   if (!found) return field;
   return cn(found.table, "·", found.kind, "·", found.type);
+}
+
+/**
+ * The name a field is shown under.
+ *
+ * A field in the value slot is aggregated, and the reader is told how:
+ * "Amount" and "Sum of Amount" are not the same thing, and a card that
+ * says only "Amount" leaves the reader guessing what the chart sums.
+ */
+export function displayName(
+  field: string,
+  fields: FieldDescriptor[],
+  role: string,
+): string {
+  const found = fields.find((entry) => qualifiedName(entry) === field);
+  if (!found) return field;
+  // A measure is already a computed number, so it is named as it is.
+  if (found.kind === "measure") return found.name;
+  if (role !== "value") return found.name;
+  return `Sum of ${found.name}`;
 }

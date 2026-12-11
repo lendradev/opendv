@@ -242,6 +242,41 @@ function DataTable({ data }: { data: VisualData }) {
 }
 
 function describeBindings(spec: VisualSpec): string {
-  const parts = spec.bindings.map((binding) => `${binding.slot}: ${binding.field}`);
+  const parts = spec.bindings.map((binding) => {
+    const name = shortName(binding.field);
+    // A column in the value slot is aggregated, and the reader is told how,
+    // because "Amount" and "Sum of Amount" are not the same thing.
+    if (binding.role === "value" && binding.field !== name) {
+      const aggregation = binding.aggregation ?? "sum";
+      return `${binding.slot}: ${aggregationName(aggregation)} of ${name}`;
+    }
+    return `${binding.slot}: ${name}`;
+  });
   return parts.length > 0 ? parts.join(" | ") : "No fields bound";
+}
+
+/** The name of a field without the table it lives in. */
+function shortName(field: string): string {
+  const parts = field.split(".");
+  return parts[parts.length - 1];
+}
+
+/** How an aggregation is written in a sentence. */
+function aggregationName(aggregation: string): string {
+  switch (aggregation) {
+    case "avg":
+      return "Average";
+    case "min":
+      return "Minimum";
+    case "max":
+      return "Maximum";
+    case "count":
+      return "Count";
+    case "distinctCount":
+      return "Distinct count";
+    case "countRows":
+      return "Rows";
+    default:
+      return "Sum";
+  }
 }

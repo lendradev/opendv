@@ -28,6 +28,11 @@ export interface SlotBinding {
   role: SlotRole;
   /** A measure name, or a column name, optionally "Table.Column". */
   field: string;
+  /**
+   * How the field is aggregated, when the visual asks for something other
+   * than the default of the role.
+   */
+  aggregation?: "none" | "sum" | "count" | "countRows" | "min" | "max" | "avg" | "distinctCount";
 }
 
 export interface VisualSpec {

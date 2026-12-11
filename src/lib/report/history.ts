@@ -186,7 +186,8 @@ function sameSpec(left: VisualSpec, right: VisualSpec): boolean {
       return (
         binding.slot === other.slot &&
         binding.role === other.role &&
-        binding.field === other.field
+        binding.field === other.field &&
+        (binding.aggregation ?? null) === (other.aggregation ?? null)
       );
     })
   );

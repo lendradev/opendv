@@ -431,10 +431,22 @@ export function Workspace() {
             title: `${table.name} by ${categorical?.name ?? "column"}`,
             bindings: [
               ...(categorical
-                ? [{ slot: "x", role: "axis" as const, field: categorical.name }]
+                ? [
+                    {
+                      slot: "x",
+                      role: "axis" as const,
+                      field: `${table.name}.${categorical.name}`,
+                    },
+                  ]
                 : []),
               ...(numeric
-                ? [{ slot: "y", role: "value" as const, field: numeric.name }]
+                ? [
+                    {
+                      slot: "y",
+                      role: "value" as const,
+                      field: `${table.name}.${numeric.name}`,
+                    },
+                  ]
                 : []),
             ],
           },
@@ -501,6 +513,36 @@ export function Workspace() {
             ...visual,
             spec: { ...visual.spec, bindings },
           };
+        }),
+      );
+    },
+    [selectedId],
+  );
+
+  /**
+   * Changes how the value of a slot is aggregated.
+   *
+   * A column in the value slot is summed unless the reader says otherwise,
+   * and the card says which it is, so that "Amount" and "Sum of Amount"
+   * are never confused.
+   */
+  const handleAggregationChange = useCallback(
+    (slot: string, role: string, aggregation: string | null) => {
+      setVisuals((current) =>
+        current.map((visual) => {
+          if (visual.id !== selectedId) return visual;
+          const bindings = visual.spec.bindings.map((binding) => {
+            if (binding.slot !== slot) return binding;
+            if (aggregation === null) {
+              const { aggregation: _dropped, ...rest } = binding;
+              return rest;
+            }
+            return {
+              ...binding,
+              aggregation: aggregation as VisualSpec["bindings"][number]["aggregation"],
+            };
+          });
+          return { ...visual, spec: { ...visual.spec, bindings } };
         }),
       );
     },
@@ -1117,6 +1159,7 @@ export function Workspace() {
               fields={fields}
               pendingField={pendingField}
               onBindingChange={handleBindingChange}
+              onAggregationChange={handleAggregationChange}
               onPendingUsed={() => setPendingField(null)}
               onTitleChange={handleTitleChange}
             />
