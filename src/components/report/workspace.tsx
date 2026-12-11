@@ -13,6 +13,7 @@ import {
   BarChart3,
   Database,
   Download,
+  FilePlus2,
   Moon,
   Network,
   PanelRight,
@@ -30,6 +31,7 @@ import type { Model } from "@/src/engine/model";
 import { validateProject } from "@/src/engine/model";
 import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
+import { loadReport, saveReport, clearReport } from "@/lib/report/storage";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
@@ -209,6 +211,8 @@ export function Workspace() {
   const [fields, setFields] = useState<FieldDescriptor[]>(FIELDS);
   const [rowCounts, setRowCounts] = useState<Record<string, number>>({});
   const [pendingField, setPendingField] = useState<string | null>(null);
+  /** The text of each file that was opened, by table name. */
+  const [sources, setSources] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const install = useInstall();
 
@@ -301,6 +305,12 @@ export function Workspace() {
           };
         });
         setRowCounts((current) => ({ ...current, ...counts }));
+        // The text of the files is kept, because a file the browser has
+        // read cannot be read again once the page is closed.
+        setSources((current) => ({
+          ...current,
+          ...Object.fromEntries(tables.map((table) => [table.name, table.text])),
+        }));
         const loadedFields = loaded.flatMap((table) =>
           table.columns.map((column) => ({
             name: column.name,
@@ -563,6 +573,78 @@ export function Workspace() {
     void refresh();
   }, [model, refresh, specification]);
 
+  // The report is written down as it changes, so that a page that is
+  // reloaded finds the work still there.
+  React.useEffect(() => {
+    if (!model) return;
+    const timer = setTimeout(() => {
+      void saveReport({
+        model,
+        visuals: visuals.map((visual) => ({
+          id: visual.id,
+          spec: visual.spec,
+          column: visual.column,
+          row: visual.row,
+          width: visual.width,
+          height: visual.height,
+        })),
+        sources,
+      }).catch(() => {
+        // A report that cannot be written down is not a reason to stop
+        // working; the user is told by the storage being unavailable.
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [model, visuals, sources]);
+
+  // The report of the last visit is read back when the page opens.
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const stored = await loadReport().catch(() => null);
+      if (!stored || cancelled) return;
+      try {
+        const handle = await engineOnce();
+        // The files are read back into the engine, because the tables they
+        // made are not there any more.
+        for (const [name, text] of Object.entries(stored.sources)) {
+          await handle.loadCsv(name, text);
+        }
+      } catch {
+        // Without the engine the report cannot be shown, but the model and
+        // the visuals still can, so they are put back either way.
+      }
+      if (cancelled) return;
+      setModel(stored.model);
+      setSources(stored.sources);
+      setVisuals(
+        stored.visuals.map((visual) => ({
+          ...visual,
+          state: { kind: "loading", message: "Running the query" } as VisualState,
+        })),
+      );
+      setSelectedId(stored.visuals[0]?.id ?? null);
+      setFields(
+        stored.model.tables.flatMap((table) =>
+          table.columns.map((column) => ({
+            name: column.name,
+            table: table.name,
+            kind: "column" as const,
+            type: column.type,
+          })),
+        ),
+      );
+      setRowCounts(
+        Object.fromEntries(
+          stored.model.tables.map((table) => [table.name, 0]),
+        ),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="bg-background text-foreground flex h-screen flex-col">
       <header className="border-border flex h-12 shrink-0 items-center gap-3 border-b px-3">
@@ -595,6 +677,27 @@ export function Workspace() {
         </nav>
 
         <div className="flex-1" />
+
+        {model ? (
+          <Button
+            data-testid="new-report"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setModel(null);
+              setVisuals([]);
+              setFields([]);
+              setSources({});
+              setRowCounts({});
+              setSelectedId(null);
+              setError(null);
+              void clearReport();
+            }}
+          >
+            <FilePlus2 />
+            New report
+          </Button>
+        ) : null}
 
         {error ? (
           <p

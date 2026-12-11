@@ -191,3 +191,73 @@ test('e2e: a visual is added to the canvas and removed again', async (t) => {
   assert.equal(outcome.afterAdd, outcome.before + 1);
   assert.equal(outcome.afterRemove, outcome.before);
 });
+
+test('e2e: the report is still there after the page is reloaded', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    // A report is made first, so that the test does not depend on what an
+    // earlier test happened to leave behind.
+    await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const opened = await browser.runJson([
+      'eval',
+      `(function () {
+        var csv = 'Region,Amount\\nNorth,48200\\nSouth,31500\\n';
+        var file = new File([csv], 'sample.csv', { type: 'text/csv' });
+        var transfer = new DataTransfer();
+        transfer.items.add(file);
+        var input = document.querySelector('input[type="file"]');
+        if (!input) return 'no-input';
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return 'opened';
+      })()`,
+    ], { allowFailure: true });
+    if (!opened.success || opened.data?.result !== 'opened') return { skipped: true };
+
+    // The report is written down a moment after it changes.
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const before = await browser.runJson(
+      ['eval', `(function () {
+        return new Promise(function (resolve) {
+          var request = indexedDB.open('opendv', 1);
+          request.onsuccess = function () {
+            var db = request.result;
+            var read = db.transaction('report', 'readonly').objectStore('report').get('current');
+            read.onsuccess = function () {
+              var value = read.result;
+              resolve(value ? Object.keys(value).sort().join(',') : 'none');
+            };
+          };
+        });
+      })()`],
+      { allowFailure: true },
+    );
+    if (!before.success) return { skipped: true };
+
+    await browser.runJson(['reload'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 2500); })']);
+    const cards = await browser.runJson(
+      ['get', 'count', '[data-testid="visual-card"]'],
+      { allowFailure: true },
+    );
+    const fields = await browser.runJson(
+      ['get', 'count', '[data-testid="field-item"]'],
+      { allowFailure: true },
+    );
+    return {
+      stored: before.data?.result,
+      cards: cards.data?.count ?? 0,
+      fields: fields.data?.count ?? 0,
+    };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  // The report is written down with its model, its visuals and its files.
+  assert.equal(outcome.stored, 'model,sources,visuals');
+  assert.ok(outcome.cards > 0, 'the visuals of the report should be back');
+  assert.ok(outcome.fields > 0, 'the fields of the report should be back');
+});

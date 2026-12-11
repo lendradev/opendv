@@ -20,6 +20,8 @@ export interface LoadedTable {
   name: string;
   rowCount: number;
   columns: { name: string; type: ColumnType }[];
+  /** The text of the file, so that it can be read again after a reload. */
+  text: string;
 }
 
 export interface DataSourceProps {
@@ -56,6 +58,7 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
             name,
             rowCount: rows.length,
             columns: inferColumns(rows),
+            text,
           });
         }
         onLoaded(loaded);
