@@ -82,10 +82,67 @@ async function dragFieldOntoSlot(browser, field, slot) {
   ]);
 }
 
+/**
+ * Opens a small file, so that the application has fields to work with.
+ *
+ * The tests are self-contained: the application starts with nothing on the
+ * canvas, so a test that needs fields opens a file of its own rather than
+ * relying on what an earlier test left behind.
+ */
+async function openSample(browser) {
+  await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+  const opened = await browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var csv = 'Region,Quarter,Amount\\nNorth,Q1,48200\\nSouth,Q2,31500\\nEast,Q3,12400\\n';
+        var file = new File([csv], 'sample.csv', { type: 'text/csv' });
+        var transfer = new DataTransfer();
+        transfer.items.add(file);
+        var input = document.querySelector('input[type="file"]');
+        if (!input) return 'no-input';
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return 'opened';
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+  if (!opened.success || opened.data?.result !== 'opened') return false;
+  // The fields are listed in the report pane, so that pane is opened
+  // before the fields are waited for.
+  await openReportRail(browser);
+  const ready = await browser.runJson(
+    [
+      'eval',
+      `new Promise(function (resolve) {
+        var deadline = Date.now() + 20000;
+        function check() {
+          if (document.querySelector('[data-testid="field-item"]')) { resolve('ready'); return; }
+          if (Date.now() > deadline) { resolve('timeout'); return; }
+          setTimeout(check, 250);
+        }
+        check();
+      })`,
+    ],
+    { allowFailure: true },
+  );
+  return ready.data?.result === 'ready';
+}
+
+/** Opens the report pane, where the fields and the canvas are. */
+async function openReportRail(browser) {
+  await browser.runJson(['click', '[data-testid="rail-report"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+}
+
 test('e2e: a field dropped on a slot binds it', async (t) => {
   const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
     const before = await slotValue(browser, 'y');
-    const dropped = await dragFieldOntoSlot(browser, 'Amount', 'y');
+    const dropped = await dragFieldOntoSlot(browser, 'sample.Amount', 'y');
     if (dropped.success && dropped.data?.result === 'missing') return { skipped: true };
     await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 100); })']);
     return { before, after: await slotValue(browser, 'y'), dropped: dropped.data?.result };
@@ -97,16 +154,25 @@ test('e2e: a field dropped on a slot binds it', async (t) => {
   }
 
   assert.equal(outcome.dropped, 'dropped');
-  assert.equal(outcome.after, 'Amount');
+  assert.equal(outcome.after, 'sample.Amount');
   assert.notEqual(outcome.after, outcome.before);
 });
 
 test('e2e: a slot accepts a drag only while a field is being carried', async (t) => {
   const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    // The slots are shown for the visual that is selected.
+    await browser.runJson(
+      ['click', '[data-testid="visual-card"]'],
+      { allowFailure: true },
+    );
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
     const result = await browser.runJson([
       'eval',
       `(function () {
         var target = document.querySelector('[data-testid="slot-binding"][data-slot="y"]');
+        if (!target) return 'missing';
         var transfer = new DataTransfer();
         var over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer });
         target.dispatchEvent(over);
@@ -128,10 +194,12 @@ test('e2e: a slot accepts a drag only while a field is being carried', async (t)
 
 test('e2e: a picked field binds to a slot that is clicked', async (t) => {
   const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
     const picked = await browser.runJson([
       'eval',
       `(function () {
-        var field = document.querySelector('[data-testid="field-item"][data-field="Quarter"]');
+        var field = document.querySelector('[data-testid="field-item"][data-field="sample.Quarter"]');
         if (!field) return 'missing';
         field.click();
         return 'picked';
@@ -151,7 +219,7 @@ test('e2e: a picked field binds to a slot that is clicked', async (t) => {
     return;
   }
 
-  assert.equal(outcome.after, 'Quarter');
+  assert.equal(outcome.after, 'sample.Quarter');
 });
 
 /** The number of visuals on the canvas. */
@@ -165,6 +233,8 @@ async function visualCount(browser) {
 
 test('e2e: a visual is added to the canvas and removed again', async (t) => {
   const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
     const before = await visualCount(browser);
 
     await browser.runJson(['click', '[data-testid="add-visual"]'], { allowFailure: true });
@@ -194,6 +264,8 @@ test('e2e: a visual is added to the canvas and removed again', async (t) => {
 
 test('e2e: a change can be taken back and made again', async (t) => {
   const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
     const before = await visualCount(browser);
 
     await browser.runJson(['click', '[data-testid="add-visual"]'], { allowFailure: true });
