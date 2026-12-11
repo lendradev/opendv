@@ -28,6 +28,8 @@ export interface EngineHandle {
   loadCsv(name: string, text: string): Promise<void>;
   /** Reads the rows of a table. */
   rows(table: string): Promise<EngineRow[]>;
+  /** Reads the distinct values of a column, for a filter to offer. */
+  distinctValues(table: string, column: string): Promise<unknown[]>;
   /** Releases the engine. */
   dispose(): void;
 }
@@ -71,6 +73,14 @@ interface DuckDBModule {
 
 interface DuckDBConnection {
   query(sql: string): Promise<ArrowTable>;
+  /** Prepares a statement that takes parameters. */
+  prepare(sql: string): Promise<DuckDBPreparedStatement>;
+  close(): Promise<void>;
+}
+
+/** A prepared statement, with the values it is run against. */
+interface DuckDBPreparedStatement {
+  query(...params: unknown[]): Promise<ArrowTable>;
   close(): Promise<void>;
 }
 
@@ -101,8 +111,20 @@ export async function startEngine(): Promise<EngineHandle> {
   return {
     async query(plan) {
       const compiled = compilePlan(plan);
-      const table = await connection.query(compiled.sql);
-      return tableToRows(table);
+      // The values of a filter are passed as parameters rather than written
+      // into the statement, so a value that holds a quote cannot change the
+      // statement. A statement without parameters needs no preparation.
+      if (compiled.params.length === 0) {
+        const table = await connection.query(compiled.sql);
+        return tableToRows(table);
+      }
+      const statement = await connection.prepare(compiled.sql);
+      try {
+        const table = await statement.query(...compiled.params);
+        return tableToRows(table);
+      } finally {
+        await statement.close();
+      }
     },
     async loadCsv(name, text) {
       // The engine reads the file itself. The engine's own CSV reader knows
@@ -126,6 +148,13 @@ export async function startEngine(): Promise<EngineHandle> {
       );
       return tableToRows(table);
     },
+    async distinctValues(table, column) {
+      const quoted = await connection.query(
+        `SELECT DISTINCT ${quoteColumn(column)} AS value FROM ${quoteTable(table)} ` +
+          `WHERE ${quoteColumn(column)} IS NOT NULL ORDER BY 1`,
+      );
+      return tableToRows(quoted).map((row) => row.value);
+    },
     dispose() {
       void connection.close();
       void db.terminate();
@@ -135,6 +164,11 @@ export async function startEngine(): Promise<EngineHandle> {
 
 /** Quotes a table name for SQL. */
 function quoteTable(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Quotes a column name for SQL. */
+function quoteColumn(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 

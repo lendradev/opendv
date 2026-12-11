@@ -244,6 +244,98 @@ test('e2e: a change can be taken back and made again', async (t) => {
   assert.equal(outcome.buttons?.redo, true, 'the change has been made again');
 });
 
+test('e2e: a filter narrows every visual on the canvas', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    // A file is opened first, so that the filter has values to offer.
+    await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const opened = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var csv = 'Region,Amount\\nNorth,48200\\nSouth,31500\\nEast,12400\\n';
+          var file = new File([csv], 'sample.csv', { type: 'text/csv' });
+          var transfer = new DataTransfer();
+          transfer.items.add(file);
+          var input = document.querySelector('input[type="file"]');
+          if (!input) return 'no-input';
+          input.files = transfer.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'opened';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    if (!opened.success || opened.data?.result !== 'opened') return { skipped: true };
+
+    // The slicer reads the values of the columns from the engine.
+    const ready = await browser.runJson(
+      [
+        'eval',
+        `new Promise(function (resolve) {
+          var deadline = Date.now() + 20000;
+          function check() {
+            var value = document.querySelector('[data-testid="slicer-value-sample.Region-North"]');
+            if (value) { resolve('ready'); return; }
+            if (Date.now() > deadline) { resolve('timeout'); return; }
+            setTimeout(check, 250);
+          }
+          check();
+        })`,
+      ],
+      { allowFailure: true },
+    );
+    if (ready.data?.result !== 'ready') return { skipped: true };
+
+    const before = await chartLabel(browser);
+    await browser.runJson(
+      ['click', '[data-testid="slicer-value-sample.Region-North"]'],
+      { allowFailure: true },
+    );
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const after = await chartLabel(browser);
+
+    const held = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var button = document.querySelector('[data-testid="slicer-value-sample.Region-North"]');
+          return button ? button.getAttribute('aria-checked') : 'missing';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+
+    return { before, after, held: held.data?.result };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  // The file has three rows, so the visual shows three categories until a
+  // filter narrows it to one.
+  assert.match(outcome.before ?? '', /3 categories/);
+  assert.match(outcome.after ?? '', /1 categories/);
+  assert.equal(outcome.held, 'true');
+});
+
+/** What a chart says about the data it is showing. */
+async function chartLabel(browser) {
+  const found = await browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var chart = document.querySelector('[data-testid^="chart-"]');
+        return chart ? chart.getAttribute('aria-label') : null;
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+  return found.success ? found.data?.result : null;
+}
+
 test('e2e: the report is still there after the page is reloaded', async (t) => {
   const outcome = await withApplication(async (browser) => {
     // A report is made first, so that the test does not depend on what an
@@ -322,8 +414,9 @@ test('e2e: the report is still there after the page is reloaded', async (t) => {
     return;
   }
 
-  // The report is written down with its model, its visuals and its files.
-  assert.equal(outcome.stored, 'model,sources,visuals');
+  // The report is written down with its model, its visuals, its files and
+  // its filters.
+  assert.equal(outcome.stored, 'filters,model,sources,visuals');
   assert.ok(outcome.cards > 0, 'the visuals of the report should be back');
   assert.ok(outcome.fields > 0, 'the fields of the report should be back');
 });

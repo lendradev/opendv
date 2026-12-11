@@ -14,6 +14,7 @@
 
 import type { Model } from "@/src/engine/model";
 import type { VisualSpec } from "@/lib/visual/spec";
+import type { ReportFilter } from "@/lib/report/filters";
 
 /** The state of a report, as it is written down. */
 export interface StoredReport {
@@ -30,6 +31,8 @@ export interface StoredReport {
   }[];
   /** The text of each file that was opened, by table name. */
   sources: Record<string, string>;
+  /** The filters the reader had set. */
+  filters?: ReportFilter[];
 }
 
 const DATABASE = "opendv";

@@ -40,6 +40,9 @@ function engineReturning(rows: EngineRow[]): EngineHandle {
     async rows() {
       return [];
     },
+    async distinctValues() {
+      return [];
+    },
     dispose() {},
   };
 }

@@ -35,6 +35,11 @@ import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/mod
 import { runVisual } from "@/lib/visual/run";
 import { loadReport, saveReport, clearReport } from "@/lib/report/storage";
 import { History, type ReportState } from "@/lib/report/history";
+import {
+  toFilterContext,
+  type ReportFilter,
+} from "@/lib/report/filters";
+import { Slicer } from "@/components/report/slicer";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
@@ -216,6 +221,8 @@ export function Workspace() {
   const [pendingField, setPendingField] = useState<string | null>(null);
   /** The text of each file that was opened, by table name. */
   const [sources, setSources] = useState<Record<string, string>>({});
+  /** The filters the reader has set on the report. */
+  const [filters, setFilters] = useState<ReportFilter[]>([]);
   const [error, setError] = useState<string | null>(null);
   const install = useInstall();
 
@@ -246,12 +253,13 @@ export function Workspace() {
         height: visual.height,
       })),
       fields,
+      filters,
     });
     setHistoryState({
       canUndo: history.current.canUndo(),
       canRedo: history.current.canRedo(),
     });
-  }, [model, visuals, fields]);
+  }, [model, visuals, fields, filters]);
 
   // A change is recorded when the report changes. The result of running
   // the queries is not a change the user made, and it does not count as
@@ -272,6 +280,7 @@ export function Workspace() {
       })),
     );
     setFields(state.fields);
+    setFilters(state.filters);
     setSelectedId(state.visuals[0]?.id ?? null);
     setHistoryState({
       canUndo: history.current.canUndo(),
@@ -349,6 +358,19 @@ export function Workspace() {
     }
     return map;
   }, [model]);
+
+  // The columns a filter can be set on. A measure cannot be filtered on,
+  // because a measure is computed from the rows that survive the filter.
+  const filterableColumns = useMemo(
+    () =>
+      (model?.tables ?? []).flatMap((table) =>
+        table.columns.map((column) => ({
+          table: table.name,
+          column: column.name,
+        })),
+      ),
+    [model],
+  );
 
   /**
    * Reads the files into the engine and rebuilds the model around them.
@@ -609,6 +631,11 @@ export function Workspace() {
    */
   const visualsRef = React.useRef<CanvasVisual[]>(visuals);
   visualsRef.current = visuals;
+  // The filters are read from a ref for the same reason the visuals are:
+  // the run replaces the visuals, so reading them from the state would make
+  // the run depend on its own output.
+  const filtersRef = React.useRef<ReportFilter[]>(filters);
+  filtersRef.current = filters;
 
   const refresh = useCallback(async () => {
     const current = visualsRef.current;
@@ -616,11 +643,18 @@ export function Workspace() {
     const handle = await engineOnce();
     const baseTable = model.tables[0]?.name;
     if (!baseTable) return;
+    const filterContext = toFilterContext(filtersRef.current);
 
     const updated: CanvasVisual[] = [];
     for (const visual of current) {
       try {
-        const data = await runVisual(handle, model, visual.spec, baseTable);
+        const data = await runVisual(
+          handle,
+          model,
+          visual.spec,
+          baseTable,
+          filterContext,
+        );
         updated.push({ ...visual, state: { kind: "ready", data } });
       } catch (caught: unknown) {
         updated.push({
@@ -642,11 +676,11 @@ export function Workspace() {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  // The queries are run when the model changes, and again when the
-  // specification of a visual changes. The specification is watched through
-  // its shape rather than through the state that holds it, because the
-  // result of the run replaces that state and would otherwise ask for
-  // another run.
+  // The queries are run when the model changes, again when the
+  // specification of a visual changes, and again when a filter changes.
+  // The specification is watched through its shape rather than through the
+  // state that holds it, because the result of the run replaces that state
+  // and would otherwise ask for another run.
   const specification = useMemo(
     () =>
       visuals
@@ -654,11 +688,24 @@ export function Workspace() {
         .join("|"),
     [visuals],
   );
+  // The filters are watched through their shape for the same reason.
+  const filterSignature = useMemo(
+    () =>
+      filters
+        .map(
+          (filter) =>
+            `${filter.table}.${filter.column}:${filter.operator}:${filter.values
+              .map((value) => String(value))
+              .join(",")}`,
+        )
+        .join("|"),
+    [filters],
+  );
 
   React.useEffect(() => {
     if (!model) return;
     void refresh();
-  }, [model, refresh, specification]);
+  }, [model, refresh, specification, filterSignature]);
 
   // The report is written down as it changes, so that a page that is
   // reloaded finds the work still there.
@@ -676,13 +723,14 @@ export function Workspace() {
           height: visual.height,
         })),
         sources,
+        filters,
       }).catch(() => {
         // A report that cannot be written down is not a reason to stop
         // working; the user is told by the storage being unavailable.
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [model, visuals, sources]);
+  }, [model, visuals, sources, filters]);
 
   // The report of the last visit is read back when the page opens.
   React.useEffect(() => {
@@ -704,6 +752,7 @@ export function Workspace() {
       if (cancelled) return;
       setModel(stored.model);
       setSources(stored.sources);
+      setFilters(stored.filters ?? []);
       setVisuals(
         stored.visuals.map((visual) => ({
           ...visual,
@@ -798,6 +847,7 @@ export function Workspace() {
               setSources({});
               setRowCounts({});
               setSelectedId(null);
+              setFilters([]);
               setError(null);
               void clearReport();
             }}
@@ -890,16 +940,29 @@ export function Workspace() {
             </div>
           </aside>
         ) : (
-          <aside className="border-border w-64 shrink-0 overflow-hidden border-r">
+          <aside className="border-border flex w-64 shrink-0 flex-col overflow-y-auto border-r">
             {rail === "data" ? (
               <>
                 <DataSource onLoaded={handleLoaded} onError={setError} />
-                <DataPanel
-                  fields={fields}
-                  tables={model?.tables.map((table) => table.name) ?? []}
-                  rowCounts={rowCounts}
-                  onTableSelect={() => undefined}
-                />
+                {/*
+                 * The list of tables is given a height of its own, so that
+                 * the filters below it stay reachable when the list is long.
+                 */}
+                <div className="h-64 shrink-0 overflow-hidden">
+                  <DataPanel
+                    fields={fields}
+                    tables={model?.tables.map((table) => table.name) ?? []}
+                    rowCounts={rowCounts}
+                    onTableSelect={() => undefined}
+                  />
+                </div>
+                <div className="border-border border-t">
+                  <Slicer
+                    columns={filterableColumns}
+                    filters={filters}
+                    onChange={setFilters}
+                  />
+                </div>
               </>
             ) : (
               <ModelPanel

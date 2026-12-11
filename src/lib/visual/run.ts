@@ -10,7 +10,11 @@
 // receives categories and values.
 
 import type { Model } from "@/src/engine/model";
-import { resolveQueryPlan } from "@/src/engine/resolver";
+import {
+  EMPTY_FILTER_CONTEXT,
+  resolveQueryPlan,
+  type FilterContext,
+} from "@/src/engine/resolver";
 import {
   GROUP_ALIAS_PREFIX,
   VALUE_ALIAS_PREFIX,
@@ -30,8 +34,9 @@ export async function runVisual(
   model: Model,
   spec: VisualSpec,
   baseTable: string,
+  filterContext: FilterContext = EMPTY_FILTER_CONTEXT,
 ): Promise<VisualData> {
-  const plan = resolveQueryPlan({ model, spec, baseTable });
+  const plan = resolveQueryPlan({ model, spec, baseTable, filterContext });
 
   const groupCount = plan.groups.length;
   const valueCount = plan.values.length;

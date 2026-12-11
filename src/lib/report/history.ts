@@ -9,6 +9,7 @@
 
 import type { Model } from "@/src/engine/model";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
+import type { ReportFilter } from "@/lib/report/filters";
 
 /** The part of a report that can be changed. */
 export interface ReportState {
@@ -22,6 +23,8 @@ export interface ReportState {
     height: number;
   }[];
   fields: FieldDescriptor[];
+  /** The filters the reader had set. */
+  filters: ReportFilter[];
 }
 
 /** How many steps are kept. */
@@ -102,6 +105,7 @@ export function sameState(left: ReportState, right: ReportState): boolean {
   return (
     left.model === right.model &&
     sameFields(left.fields, right.fields) &&
+    sameFilters(left.filters, right.filters) &&
     left.visuals.length === right.visuals.length &&
     left.visuals.every((visual, index) => {
       const other = right.visuals[index];
@@ -112,6 +116,22 @@ export function sameState(left: ReportState, right: ReportState): boolean {
         visual.width === other.width &&
         visual.height === other.height &&
         sameSpec(visual.spec, other.spec)
+      );
+    })
+  );
+}
+
+function sameFilters(left: ReportFilter[], right: ReportFilter[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((filter, index) => {
+      const other = right[index];
+      return (
+        filter.table === other.table &&
+        filter.column === other.column &&
+        filter.operator === other.operator &&
+        filter.values.length === other.values.length &&
+        filter.values.every((value, valueIndex) => value === other.values[valueIndex])
       );
     })
   );

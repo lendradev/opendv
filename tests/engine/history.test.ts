@@ -36,6 +36,7 @@ function stateWith(field: string): ReportState {
       },
     ],
     fields: [],
+    filters: [],
   };
 }
 
