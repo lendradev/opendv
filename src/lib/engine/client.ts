@@ -2,15 +2,20 @@
 
 // The engine, as the interface sees it.
 //
-// The engine runs in a Web Worker so that a query never blocks the page. The
-// main thread asks for a plan and gets rows back. Nothing here knows how
-// the query is executed; that is the worker's business.
+// The engine is DuckDB, running as WebAssembly. It is started on demand -
+// the WebAssembly module is around forty megabytes, and a page that never
+// opens a file should never pay for it.
+//
+// The queries themselves do not run on this thread. DuckDB runs them in a
+// worker of its own, and this thread only sends a request and waits for the
+// answer, so a slow query does not freeze the interface.
 //
 // The WebAssembly module is fetched from the same origin, so the application
 // keeps working offline and never contacts a third-party host.
 
 import type { QueryPlan } from "@/src/engine/resolver";
 import { compilePlan } from "@/src/engine/sql";
+import { tableToRows, type ArrowTable } from "@/lib/engine/arrow";
 
 export interface EngineRow {
   [column: string]: unknown;
@@ -23,11 +28,16 @@ export interface EngineHandle {
   loadCsv(name: string, text: string): Promise<void>;
   /** Reads the rows of a table. */
   rows(table: string): Promise<EngineRow[]>;
-  /** Releases the worker. */
+  /** Releases the engine. */
   dispose(): void;
 }
 
-/** The bundles, with the URLs the worker loads them from. */
+/**
+ * The bundles, with the URLs they are loaded from.
+ *
+ * The "eh" bundle is faster where the host allows it, and the "mvp" bundle
+ * works everywhere. The engine picks between them.
+ */
 const BUNDLES = {
   mvp: {
     mainModule: "/duckdb/duckdb-mvp.wasm",
@@ -39,110 +49,106 @@ const BUNDLES = {
   },
 };
 
-interface WorkerResponse {
-  type: "ready" | "result" | "rows" | "registered" | "error";
-  id?: number;
-  rows?: EngineRow[];
-  rowCount?: number;
-  columns?: string[];
-  message?: string;
+/** The part of the DuckDB browser module this file uses. */
+interface DuckDBModule {
+  AsyncDuckDB: new (
+    logger: unknown,
+    worker: Worker,
+  ) => {
+    instantiate(mainModule: string, pthreadWorker?: string | null): Promise<void>;
+    open(config: unknown): Promise<void>;
+    connect(): Promise<DuckDBConnection>;
+    registerFileBuffer(name: string, buffer: Uint8Array): Promise<void>;
+    terminate(): Promise<void>;
+  };
+  ConsoleLogger: new () => unknown;
+  selectBundle(bundles: unknown): Promise<{
+    mainModule: string;
+    mainWorker: string | null;
+    pthreadWorker: string | null;
+  }>;
+}
+
+interface DuckDBConnection {
+  query(sql: string): Promise<ArrowTable>;
+  close(): Promise<void>;
 }
 
 /**
  * Starts the engine.
- *
- * The worker is created lazily and only once, because the WebAssembly module
- * it loads is large and starting the engine is not cheap.
  */
 export async function startEngine(): Promise<EngineHandle> {
-  const worker = new Worker("/worker.js", { type: "module" });
+  // The bundle is served as a static file rather than bundled with the
+  // application, because it is loaded on demand: a page that never opens a
+  // file should not pay for the engine.
+  const duckdb = (await loadDuckDB()) as unknown as DuckDBModule;
 
-  const pending = new Map<
-    number,
-    { resolve: (value: WorkerResponse) => void; reject: (error: Error) => void }
-  >();
-  let nextId = 1;
-  let resolveReady: (() => void) | undefined;
-  let rejectReady: ((error: Error) => void) | undefined;
+  const bundle = await duckdb.selectBundle(BUNDLES);
+  if (!bundle.mainWorker) {
+    throw new Error("The analysis engine has no worker to run in.");
+  }
 
-  const failAll = (error: Error) => {
-    rejectReady?.(error);
-    for (const entry of pending.values()) entry.reject(error);
-    pending.clear();
-  };
+  // The engine runs its queries in a worker of its own. Creating it here,
+  // rather than from inside a worker of ours, is what a browser allows: a
+  // worker cannot start another module worker.
+  const worker = new Worker(bundle.mainWorker);
+  const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(), worker);
 
-  worker.addEventListener("message", (event: MessageEvent<WorkerResponse>) => {
-    const response = event.data;
-    if (response.type === "ready") {
-      resolveReady?.();
-      return;
-    }
-    if (response.type === "error") {
-      const error = new Error(response.message ?? "The engine failed.");
-      if (response.id === undefined) {
-        failAll(error);
-        return;
-      }
-      const entry = pending.get(response.id);
-      pending.delete(response.id);
-      entry?.reject(error);
-      return;
-    }
-    const id = response.id;
-    if (id === undefined) return;
-    const entry = pending.get(id);
-    pending.delete(id);
-    entry?.resolve(response);
-  });
-
-  worker.addEventListener("error", (event) => {
-    failAll(
-      new Error(
-        event instanceof ErrorEvent
-          ? event.message
-          : "The analysis engine could not be started.",
-      ),
-    );
-  });
-
-  const request = (
-    message: Record<string, unknown>,
-  ): Promise<WorkerResponse> =>
-    new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, { resolve, reject });
-      worker.postMessage({ ...message, id });
-    });
-
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
-  worker.postMessage({ type: "init", bundles: BUNDLES });
-  await ready;
+  await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+  await db.open({ query: { castBigIntToDouble: true } });
+  const connection = await db.connect();
 
   return {
     async query(plan) {
       const compiled = compilePlan(plan);
-      const response = await request({ type: "query", sql: compiled.sql });
-      return response.rows ?? [];
+      const table = await connection.query(compiled.sql);
+      return tableToRows(table);
     },
     async loadCsv(name, text) {
       // The engine reads the file itself. The engine's own CSV reader knows
       // about quoted fields, embedded newlines and column types; a parser
       // written here would know less.
+      //
+      // The file is registered under a name of its own, because a table and
+      // a registered file cannot share one: creating the table would
+      // replace the file it reads from.
+      const file = `${name}.csv`;
       const bytes = new TextEncoder().encode(text);
-      await request({ type: "loadCsv", name, bytes });
+      await db.registerFileBuffer(file, bytes);
+      await connection.query(
+        `CREATE OR REPLACE TABLE ${quoteTable(name)} AS ` +
+          `SELECT * FROM read_csv_auto('${file.replace(/'/g, "''")}', header = true)`,
+      );
     },
     async rows(name) {
-      const response = await request({ type: "rows", table: name });
-      return response.rows ?? [];
+      const table = await connection.query(
+        `SELECT * FROM ${quoteTable(name)}`,
+      );
+      return tableToRows(table);
     },
     dispose() {
-      worker.postMessage({ type: "shutdown" });
-      worker.terminate();
+      void connection.close();
+      void db.terminate();
     },
   };
+}
+
+/** Quotes a table name for SQL. */
+function quoteTable(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Loads the engine bundle.
+ *
+ * The path is absolute because the bundle is served from the root of the
+ * site rather than from the application bundle. It is written as a variable
+ * so the bundler leaves it alone: a literal path would be rewritten to a
+ * chunk of the application, which is exactly what is being avoided.
+ */
+function loadDuckDB(): Promise<unknown> {
+  const path = "/vendor/engine.mjs";
+  return import(/* webpackIgnore: true */ path);
 }
 
 /**
