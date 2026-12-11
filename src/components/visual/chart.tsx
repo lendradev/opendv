@@ -139,18 +139,22 @@ function buildOption(
       ...base,
       tooltip: { ...base.tooltip, trigger: "item" as const },
       legend: {
-        show: data.series.length > 1,
+        // A pie holds one series and many categories, so the legend names
+        // the categories rather than the series. Without it the colour is
+        // the only thing that says which slice is which.
+        show: data.categories.length > 0,
         bottom: 0,
         icon: "circle",
         itemWidth: 8,
         itemHeight: 8,
+        data: data.categories,
         textStyle: { color: muted, fontSize: 12 },
       },
       series: [
         {
           type: "pie",
-          radius: ["0%", "68%"],
-          center: ["50%", "45%"],
+          radius: ["0%", "62%"],
+          center: ["50%", "42%"],
           avoidLabelOverlap: true,
           label: { show: false },
           labelLine: { show: false },
