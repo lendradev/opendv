@@ -99,6 +99,38 @@ export function tokenize(source: string): LexResult {
       continue;
     }
 
+    // Bracketed name: [Total Sales].
+    //
+    // A name that is not a plain identifier is written in brackets, so that
+    // a measure called "Total Sales" can be read as one name rather than as
+    // two words.
+    if (ch === '[') {
+      const start = i;
+      i += 1;
+      let out = '';
+      let closed = false;
+      while (i < source.length) {
+        const c = source[i];
+        if (c === ']') {
+          i += 1;
+          closed = true;
+          break;
+        }
+        if (c === ']' && source[i + 1] === ']') {
+          out += ']';
+          i += 2;
+          continue;
+        }
+        out += c;
+        i += 1;
+      }
+      if (!closed) {
+        return { tokens, error: { message: 'Unterminated bracketed name.', position: start } };
+      }
+      tokens.push({ type: 'identifier', text: out, start, end: i });
+      continue;
+    }
+
     // String: "..." with \" and \\ escapes.
     if (ch === '"') {
       const start = i;

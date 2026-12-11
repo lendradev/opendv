@@ -207,6 +207,32 @@ test('a measure resolves to the measure, not to a column', () => {
   assert.equal(plan.values[0].field.origin.kind, 'measure');
 });
 
+test('a measure is compiled into the SQL that produces its value', () => {
+  const plan = planOf([{ slot: 'y', role: 'value', field: 'Total Sales' }]);
+  const compiled = compilePlan(plan);
+  // The measure takes part in the grouping rather than being a separate
+  // query, so the SQL aggregates the column itself.
+  assert.match(compiled.sql, /SUM\("Sales"\."Amount"\)/);
+  assert.doesNotMatch(compiled.sql, /measure:/);
+});
+
+test('a measure that cannot be read is reported as such', () => {
+  const broken: Model = {
+    ...MODEL,
+    measures: [{ name: 'Broken', expression: 'SUM(Sales.Missing)' }],
+  };
+  assert.throws(
+    () =>
+      resolveQueryPlan({
+        model: broken,
+        spec: spec([{ slot: 'y', role: 'value', field: 'Broken' }]),
+      }),
+    (error: unknown) =>
+      error instanceof ResolverError &&
+      error.code === 'INVALID_MEASURE',
+  );
+});
+
 test('the plan compiles to SQL with bound parameters', () => {
   const plan = planOf([{ slot: 'x', role: 'axis', field: 'Region' }], {
     filters: [{ table: 'Sales', column: 'Region', operator: 'in', values: ['North', 'South'] }],

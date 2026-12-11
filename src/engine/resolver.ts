@@ -21,6 +21,8 @@ import type {
   Relationship,
   Table,
 } from './model';
+import { compileFormula, collectNames, CompileError } from '../../expr/compiler';
+import { parse } from '../../expr/parser';
 
 /** The role a binding plays inside a visual. */
 export type SlotRole =
@@ -212,6 +214,7 @@ export class ResolverError extends Error {
     | 'UNKNOWN_TABLE'
     | 'NO_BASE_TABLE'
     | 'UNREACHABLE_FIELD'
+    | 'INVALID_MEASURE'
     | 'INVALID_FILTER';
 
   constructor(
@@ -288,6 +291,11 @@ export function resolveQueryPlan(options: ResolveOptions): QueryPlan {
         `Field "${binding.field}" does not exist in the model.`,
       );
     }
+    // A measure is read as early as possible, so that a formula that cannot
+    // be read is reported as such rather than as a failure further down.
+    if (index.measures.has(binding.field)) {
+      compileMeasureToSql(index.measures.get(binding.field)!, index, '');
+    }
   }
 
   const baseTable = options.baseTable ?? inferBaseTable(index, spec, notes);
@@ -345,7 +353,7 @@ export function resolveQueryPlan(options: ResolveOptions): QueryPlan {
     } else if (operation.aggregates) {
       values.push({
         field: resolved,
-        expression: aggregateExpression(resolved),
+        expression: aggregateExpression(resolved, index),
       });
     }
   }
@@ -599,7 +607,7 @@ function inferMeasureHomeTable(
   measure: Measure,
   notes: string[],
 ): string {
-  const names = collectIdentifiers(measure.expression);
+  const names = collectNames(measure.expression);
   const tables = new Set<string>();
   for (const name of names) {
     for (const [tableName, columnMap] of index.columns) {
@@ -619,38 +627,6 @@ function inferMeasureHomeTable(
     `Measure "${measure.name}" names columns in ${[...tables].join(', ')}; it is read from the base table.`,
   );
   return '';
-}
-
-/** Collects bare identifiers from an expression, ignoring keywords. */
-function collectIdentifiers(source: string): string[] {
-  const names: string[] = [];
-  const pattern = /[A-Za-z_][A-Za-z0-9_]*/g;
-  const keywords = new Set([
-    'true',
-    'false',
-    'blank',
-    'and',
-    'or',
-    'not',
-    'date',
-    'duration',
-    'table',
-    'sum',
-    'count',
-    'countrows',
-    'min',
-    'max',
-    'avg',
-    'distinctcount',
-    'filter',
-  ]);
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source)) !== null) {
-    const name = match[0];
-    if (keywords.has(name.toLowerCase())) continue;
-    names.push(name);
-  }
-  return names;
 }
 
 /** Whether the model holds a column or a measure under this name. */
@@ -734,10 +710,18 @@ function inferBaseTable(
 }
 
 /** Builds the SQL aggregate expression for a value field. */
-function aggregateExpression(field: ResolvedField): string {
+function aggregateExpression(field: ResolvedField, index: ModelIndex): string {
   if (field.origin.kind === 'measure') {
-    // A measure carries its own aggregation; the plan references it by name.
-    return `measure:${field.origin.name}`;
+    // A measure carries its own expression, which is compiled into SQL so
+    // that it takes part in the grouping of the query that uses it.
+    const measure = index.measures.get(field.origin.name);
+    if (!measure) {
+      throw new ResolverError(
+        'UNKNOWN_FIELD',
+        `Measure "${field.origin.name}" does not exist in the model.`,
+      );
+    }
+    return compileMeasureToSql(measure, index, field.table);
   }
   const column = quoteIdentifier(field.column!);
   switch (field.aggregation) {
@@ -757,6 +741,43 @@ function aggregateExpression(field: ResolvedField): string {
       return `AVG(${column})`;
     case 'distinctCount':
       return `COUNT(DISTINCT ${column})`;
+  }
+}
+
+/**
+ * Compiles a measure into the SQL that produces its value.
+ *
+ * The measure's expression is read in the formula language and compiled into
+ * SQL, so that the measure takes part in the grouping of the query that uses
+ * it rather than being computed separately.
+ */
+function compileMeasureToSql(
+  measure: Measure,
+  index: ModelIndex,
+  table: string,
+): string {
+  const parsed = parse(measure.expression);
+  if (!parsed.ast) {
+    throw new ResolverError(
+      'INVALID_MEASURE',
+      `Measure "${measure.name}" could not be read: ${parsed.error?.message ?? 'unknown error'}.`,
+    );
+  }
+  const columns = new Map<string, Map<string, string>>();
+  for (const [name, columnMap] of index.columns) {
+    const names = new Map<string, string>();
+    for (const [columnName] of columnMap) {
+      names.set(columnName, columnName);
+    }
+    columns.set(name, names);
+  }
+  try {
+    return compileFormula(parsed.ast, { measures: index.measures, columns }, table);
+  } catch (cause: unknown) {
+    if (cause instanceof CompileError) {
+      throw new ResolverError('INVALID_MEASURE', cause.message);
+    }
+    throw cause;
   }
 }
 
