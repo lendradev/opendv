@@ -15,9 +15,11 @@ import {
   PieChart,
   Table2,
   GripVertical,
+  Trash2,
 } from "lucide-react";
 
 import { Chart } from "@/components/visual/chart";
+import { CanvasToolbar } from "@/components/report/canvas-toolbar";
 import { cn } from "@/lib/utils";
 import type { VisualData, VisualSpec, VisualState } from "@/lib/visual/spec";
 
@@ -44,29 +46,47 @@ export interface ReportCanvasProps {
   visuals: CanvasVisual[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Called with the kind of visual to add. */
+  onAdd: (type: string) => void;
+  /** Called with the id of the visual to remove. */
+  onRemove: (id: string) => void;
 }
 
-export function ReportCanvas({ visuals, selectedId, onSelect }: ReportCanvasProps) {
+export function ReportCanvas({
+  visuals,
+  selectedId,
+  onSelect,
+  onAdd,
+  onRemove,
+}: ReportCanvasProps) {
   const ordered = useMemo(
     () => [...visuals].sort((a, b) => a.row - b.row || a.column - b.column),
     [visuals],
   );
 
   return (
-    <div
-      data-testid="report-canvas"
-      className="bg-muted/40 h-full overflow-auto p-4"
-      onClick={() => onSelect(null)}
-    >
-      <div className="grid grid-cols-6 gap-4">
-        {ordered.map((visual) => (
-          <VisualCard
-            key={visual.id}
-            visual={visual}
-            selected={visual.id === selectedId}
-            onSelect={onSelect}
-          />
-        ))}
+    <div className="flex h-full flex-col">
+      <CanvasToolbar
+        onAdd={onAdd}
+        onRemove={() => selectedId && onRemove(selectedId)}
+        canRemove={selectedId !== null}
+      />
+      <div
+        data-testid="report-canvas"
+        className="bg-muted/40 h-full overflow-auto p-4"
+        onClick={() => onSelect(null)}
+      >
+        <div className="grid grid-cols-6 gap-4">
+          {ordered.map((visual) => (
+            <VisualCard
+              key={visual.id}
+              visual={visual}
+              selected={visual.id === selectedId}
+              onSelect={onSelect}
+              onRemove={onRemove}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -76,9 +96,10 @@ interface VisualCardProps {
   visual: CanvasVisual;
   selected: boolean;
   onSelect: (id: string) => void;
+  onRemove: (id: string) => void;
 }
 
-function VisualCard({ visual, selected, onSelect }: VisualCardProps) {
+function VisualCard({ visual, selected, onSelect, onRemove }: VisualCardProps) {
   const Icon = VISUAL_ICONS[visual.spec.type] ?? BarChart3;
 
   const handleKeyDown = useCallback(
@@ -125,6 +146,20 @@ function VisualCard({ visual, selected, onSelect }: VisualCardProps) {
           </p>
         </div>
         <GripVertical className="text-muted-foreground/50 size-4 shrink-0" />
+        {selected ? (
+          <button
+            type="button"
+            data-testid={`remove-${visual.id}`}
+            aria-label={`Remove ${visual.spec.title ?? visual.spec.type}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemove(visual.id);
+            }}
+            className="text-muted-foreground hover:text-destructive shrink-0 rounded p-0.5"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 px-2 pb-3">
         <VisualBody visual={visual} />

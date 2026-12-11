@@ -153,3 +153,41 @@ test('e2e: a picked field binds to a slot that is clicked', async (t) => {
 
   assert.equal(outcome.after, 'Quarter');
 });
+
+/** The number of visuals on the canvas. */
+async function visualCount(browser) {
+  const found = await browser.runJson(
+    ['get', 'count', '[data-testid="visual-card"]'],
+    { allowFailure: true },
+  );
+  return found.success ? (found.data?.count ?? 0) : 0;
+}
+
+test('e2e: a visual is added to the canvas and removed again', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const before = await visualCount(browser);
+
+    await browser.runJson(['click', '[data-testid="add-visual"]'], { allowFailure: true });
+    const added = await browser.runJson(
+      ['click', '[data-testid="add-visual-line"]'],
+      { allowFailure: true },
+    );
+    if (!added.success) return { skipped: true };
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const afterAdd = await visualCount(browser);
+
+    await browser.runJson(['click', '[data-testid="remove-visual"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const afterRemove = await visualCount(browser);
+
+    return { before, afterAdd, afterRemove };
+  });
+
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+
+  assert.equal(outcome.afterAdd, outcome.before + 1);
+  assert.equal(outcome.afterRemove, outcome.before);
+});

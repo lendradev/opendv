@@ -168,6 +168,33 @@ const INITIAL_VISUALS: CanvasVisual[] = [
   },
 ];
 
+/** The number of columns on the canvas grid. */
+const GRID_COLUMNS = 6;
+
+/**
+ * Finds a place on the grid where a visual does not cover another one.
+ *
+ * The canvas is a grid, and a visual that lands on top of another one
+ * hides it. The first free place is used, so the canvas fills up in the
+ * order the visuals were added.
+ */
+function nextFreeSpot(visuals: CanvasVisual[]): { column: number; row: number } {
+  const taken = new Set<string>();
+  for (const visual of visuals) {
+    for (let column = visual.column; column < visual.column + visual.width; column += 1) {
+      for (let row = visual.row; row < visual.row + visual.height; row += 1) {
+        taken.add(`${column}:${row}`);
+      }
+    }
+  }
+  for (let row = 1; row < 100; row += 1) {
+    for (let column = 1; column <= GRID_COLUMNS; column += 1) {
+      if (!taken.has(`${column}:${row}`)) return { column, row };
+    }
+  }
+  return { column: 1, row: 1 };
+}
+
 export function Workspace() {
   const [rail, setRail] = useState<Rail>("report");
   const [visuals, setVisuals] = useState<CanvasVisual[]>(INITIAL_VISUALS);
@@ -306,6 +333,65 @@ export function Workspace() {
       );
     },
     [selectedId],
+  );
+
+  /**
+   * Adds a visual to the canvas.
+   *
+   * The new visual is bound to the fields that suit it, so that it shows
+   * something straight away rather than an empty frame: an axis takes the
+   * first column that is not a number, and a value takes the first number.
+   */
+  const handleAddVisual = useCallback(
+    (type: string) => {
+      setVisuals((current) => {
+        const first = current[0];
+        const bindings: VisualSpec["bindings"] = [];
+        const categorical = fields.find((field) => field.kind === "column" && field.type !== "number");
+        const numeric = fields.find((field) => field.kind === "column" && field.type === "number");
+        const measure = fields.find((field) => field.kind === "measure");
+
+        const axisSlot = type === "pie" ? "category" : type === "table" ? "column" : "x";
+        const valueSlot = type === "pie" ? "value" : type === "table" ? "value" : "y";
+
+        if (categorical) {
+          bindings.push({ slot: axisSlot, role: "axis", field: categorical.name });
+        }
+        if (numeric) {
+          bindings.push({ slot: valueSlot, role: "value", field: numeric.name });
+        } else if (measure) {
+          bindings.push({ slot: valueSlot, role: "value", field: measure.name });
+        }
+
+        // The visual goes into the first place on the grid that is free.
+        const position = nextFreeSpot(current);
+        const added: CanvasVisual = {
+          id: `visual-${type}-${Date.now()}`,
+          spec: {
+            type,
+            title: `${first?.spec.title ?? "Visual"} (${type})`,
+            bindings,
+          },
+          state: { kind: "loading", message: "Running the query" },
+          column: position.column,
+          row: position.row,
+          width: 3,
+          height: 2,
+        };
+        setSelectedId(added.id);
+        return [...current, added];
+      });
+    },
+    [fields],
+  );
+
+  /** Removes a visual from the canvas. */
+  const handleRemoveVisual = useCallback(
+    (id: string) => {
+      setVisuals((current) => current.filter((visual) => visual.id !== id));
+      setSelectedId((current) => (current === id ? null : current));
+    },
+    [],
   );
 
   /**
@@ -492,6 +578,8 @@ export function Workspace() {
             visuals={visuals}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onAdd={handleAddVisual}
+            onRemove={handleRemoveVisual}
           />
         </main>
 
