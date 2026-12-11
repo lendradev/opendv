@@ -254,6 +254,27 @@ test('an empty value set matches nothing', () => {
   assert.match(compiled.sql, /1 = 0/);
 });
 
+test('a filter that travels a relationship joins the table it is on', () => {
+  // The filter is on Products, and the query is about Sales. The table the
+  // filter is on has to be in the query, or the engine answers about a
+  // table it cannot see.
+  const plan = planOf([{ slot: 'y', role: 'value', field: 'Amount' }], {
+    filters: [{ table: 'Products', column: 'Category', operator: 'in', values: ['Tools'] }],
+  });
+  const compiled = compilePlan(plan);
+  assert.match(compiled.sql, /JOIN "Products"/);
+  assert.match(compiled.sql, /"Products"\."Category"/);
+});
+
+test('a filter that travels two relationships joins both tables', () => {
+  const plan = planOf([{ slot: 'y', role: 'value', field: 'Amount' }], {
+    filters: [{ table: 'Categories', column: 'Group', operator: 'in', values: ['Outdoor'] }],
+  });
+  const compiled = compilePlan(plan);
+  assert.match(compiled.sql, /JOIN "Products"/);
+  assert.match(compiled.sql, /JOIN "Categories"/);
+});
+
 test('an identifier in a filter is quoted, not concatenated', () => {
   const plan = planOf([{ slot: 'x', role: 'axis', field: 'Region' }], {
     filters: [

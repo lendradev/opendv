@@ -11,7 +11,8 @@ import { ArrowRight, Link2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { MeasureEditor } from "@/components/report/measure-editor";
-import type { Column, Measure } from "@/src/engine/model";
+import { RelationshipEditor } from "@/components/report/relationship-editor";
+import type { Column, Measure, Relationship } from "@/src/engine/model";
 
 export interface RelationshipSummary {
   name: string;
@@ -29,6 +30,8 @@ export interface ModelPanelProps {
   columns: Map<string, Map<string, Column>>;
   /** Called with the measure to add. */
   onAddMeasure: (measure: Measure) => void;
+  /** Called with the relationship to add. */
+  onAddRelationship: (relationship: Relationship) => void;
 }
 
 export function ModelPanel({
@@ -36,6 +39,7 @@ export function ModelPanel({
   measures,
   columns,
   onAddMeasure,
+  onAddRelationship,
 }: ModelPanelProps) {
   return (
     <div data-testid="model-panel" className="flex h-full flex-col">
@@ -51,8 +55,9 @@ export function ModelPanel({
           <h3 className="text-muted-foreground mb-2 text-xs font-medium">
             Relationships
           </h3>
+          <RelationshipEditor columns={columns} onAdd={onAddRelationship} />
           {relationships.length === 0 ? (
-            <p className="text-muted-foreground text-xs">
+            <p className="text-muted-foreground mt-2 text-xs">
               No relationships yet.
             </p>
           ) : (

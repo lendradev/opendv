@@ -32,25 +32,33 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
   const [busy, setBusy] = useState(false);
   const [engine, setEngine] = useState<EngineHandle | null>(null);
 
-  const handleFile = useCallback(
-    async (file: File) => {
+  /**
+   * Reads the files into the engine and reports the tables they hold.
+   *
+   * More than one file can be opened at once, because a model that has
+   * relationships needs more than one table.
+   */
+  const handleFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
       setBusy(true);
       try {
         const handle = engine ?? (await engineOnce());
         setEngine(handle);
 
-        const text = await file.text();
-        const name = tableName(file.name.replace(/\.[^.]+$/, ""));
-        await handle.loadCsv(name, text);
-
-        const rows = await handle.rows(name);
-        onLoaded([
-          {
+        const loaded: LoadedTable[] = [];
+        for (const file of files) {
+          const text = await file.text();
+          const name = tableName(file.name.replace(/\.[^.]+$/, ""));
+          await handle.loadCsv(name, text);
+          const rows = await handle.rows(name);
+          loaded.push({
             name,
             rowCount: rows.length,
             columns: inferColumns(rows),
-          },
-        ]);
+          });
+        }
+        onLoaded(loaded);
       } catch (error: unknown) {
         onError(
           error instanceof Error
@@ -69,11 +77,12 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
       <input
         ref={input}
         type="file"
+        multiple
         accept=".csv,text/csv"
         className="sr-only"
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void handleFile(file);
+          const files = Array.from(event.target.files ?? []);
+          void handleFiles(files);
           event.target.value = "";
         }}
       />

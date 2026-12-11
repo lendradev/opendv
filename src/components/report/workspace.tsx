@@ -27,7 +27,8 @@ import { useInstall } from "@/components/pwa/use-install";
 import { engineOnce } from "@/lib/engine/client";
 import { resolveQueryPlan } from "@/src/engine/resolver";
 import type { Model } from "@/src/engine/model";
-import type { Column, Measure } from "@/src/engine/model";
+import { validateProject } from "@/src/engine/model";
+import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList } from "@/components/report/field-list";
@@ -259,44 +260,77 @@ export function Workspace() {
   }, [model]);
 
   /**
-   * Reads a file into the engine and rebuilds the model around it.
+   * Reads the files into the engine and rebuilds the model around them.
    *
-   * The model is rebuilt from the file's own columns, so the slots on the
-   * right offer the fields that are actually there.
+   * The model is rebuilt from the files' own columns, so the slots on the
+   * right offer the fields that are actually there. A file opened later
+   * joins the tables that are already there rather than replacing them,
+   * because a model with relationships needs more than one table.
    */
   const handleLoaded = useCallback(
     async (tables: LoadedTable[]) => {
-      const table = tables[0];
-      if (!table) return;
+      if (tables.length === 0) return;
       try {
         const handle = await engineOnce();
-        const rows = await handle.rows(table.name);
-        const columns = table.columns.map((column) => ({
-          name: column.name,
-          type: column.type,
-        }));
-        const nextModel: Model = {
-          tables: [{ name: table.name, columns }],
-          relationships: [],
-          measures: [],
-          calculatedColumns: [],
-        };
-        setModel(nextModel);
-        setRowCounts({ [table.name]: rows.length });
-        setFields(
-          columns.map((column) => ({
+        const counts: Record<string, number> = {};
+        const loaded: { name: string; columns: { name: string; type: ColumnType }[] }[] = [];
+        for (const table of tables) {
+          const rows = await handle.rows(table.name);
+          counts[table.name] = rows.length;
+          loaded.push({
+            name: table.name,
+            columns: table.columns.map((column) => ({
+              name: column.name,
+              type: column.type,
+            })),
+          });
+        }
+
+        const isFirstLoad = model === null;
+        setModel((current) => {
+          const existing = current?.tables ?? [];
+          const names = new Set(existing.map((table) => table.name));
+          const added = loaded.filter((table) => !names.has(table.name));
+          return {
+            tables: [...existing, ...added],
+            // The relationships and the measures are kept, because they were
+            // written about the tables that are already there.
+            relationships: current?.relationships ?? [],
+            measures: current?.measures ?? [],
+            calculatedColumns: current?.calculatedColumns ?? [],
+          };
+        });
+        setRowCounts((current) => ({ ...current, ...counts }));
+        const loadedFields = loaded.flatMap((table) =>
+          table.columns.map((column) => ({
             name: column.name,
             table: table.name,
             kind: "column" as const,
             type: column.type,
           })),
         );
+        setFields((current) =>
+          isFirstLoad
+            ? // The example fields describe a table that is not there, so
+              // the first file replaces them.
+              loadedFields
+            : [
+                ...current.filter(
+                  (field) => !tables.some((table) => table.name === field.table),
+                ),
+                ...loadedFields,
+              ],
+        );
         setError(null);
 
         // The mock visuals describe a table that does not exist yet, so the
-        // canvas is replaced with one visual bound to the real fields.
-        const numeric = columns.find((column) => column.type === 'number');
-        const categorical = columns.find((column) => column.type !== 'number');
+        // canvas is replaced with one visual bound to the real fields. A
+        // file opened later leaves the canvas alone.
+        if (!isFirstLoad) return;
+
+        const table = loaded[0];
+        const numeric = table.columns.find((column) => column.type === 'number');
+        const categorical = table.columns.find((column) => column.type !== 'number');
         const first = {
           id: "loaded-visual",
           spec: {
@@ -324,6 +358,36 @@ export function Workspace() {
           caught instanceof Error ? caught.message : "The file could not be read.",
         );
       }
+    },
+    [model],
+  );
+
+  /**
+   * Adds a relationship to the model.
+   *
+   * The relationships are checked against the model before they are added,
+   * so a relationship that cannot be walked is refused rather than making
+   * every query that crosses it fail.
+   */
+  const handleAddRelationship = useCallback(
+    (relationship: Relationship) => {
+      setModel((current) => {
+        if (!current) return current;
+        try {
+          validateProject(current);
+        } catch (caught: unknown) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "The relationship could not be added.",
+          );
+          return current;
+        }
+        return {
+          ...current,
+          relationships: [...current.relationships, relationship],
+        };
+      });
     },
     [],
   );
@@ -632,6 +696,7 @@ export function Workspace() {
                 measures={modelMeasures}
                 columns={modelColumns}
                 onAddMeasure={handleAddMeasure}
+                onAddRelationship={handleAddRelationship}
               />
             )}
           </aside>

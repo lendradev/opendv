@@ -358,7 +358,7 @@ export function resolveQueryPlan(options: ResolveOptions): QueryPlan {
     }
   }
 
-  const filters = resolveFilters(index, baseTable, filterContext, notes, joinPaths);
+  const filters = resolveFilters(index, baseTable, filterContext, notes, joinPaths, joins);
 
   return {
     baseTable,
@@ -785,6 +785,10 @@ function compileMeasureToSql(
  * Applies the filter context. A filter on a table that the query already
  * touches is applied directly. A filter on a table reachable through a
  * relationship travels along that relationship when the direction allows it.
+ *
+ * A filter that travels has to bring its table with it: the query names the
+ * column the filter is on, so the table that column lives in has to be in
+ * the query as well.
  */
 function resolveFilters(
   index: ModelIndex,
@@ -792,6 +796,7 @@ function resolveFilters(
   filterContext: FilterContext,
   notes: string[],
   joinPaths: Map<string, RelationshipPathStep[]>,
+  joins: Map<string, PlanJoin>,
 ): PlanFilter[] {
   const filters: PlanFilter[] = [];
 
@@ -837,6 +842,25 @@ function resolveFilters(
           : `Filter on "${condition.table}.${condition.column}" was blocked: "${condition.table}" is not reachable from "${baseTable}".`,
       );
       continue;
+    }
+
+    // The filter travels through the relationships of its path, so the
+    // tables it passes are joined into the query. The path of the filter
+    // runs from the filtered table towards the base table; the join is
+    // built from the base table outwards, so the path is found again in
+    // that direction.
+    const steps = findPath(index, baseTable, condition.table) ?? [];
+    for (const step of steps) {
+      if (!joins.has(step.relationship)) {
+        joins.set(step.relationship, {
+          relationship: step.relationship,
+          fromTable: step.fromTable,
+          fromColumn: step.fromColumn,
+          toTable: step.toTable,
+          toColumn: step.toColumn,
+          joinType: 'left',
+        });
+      }
     }
 
     filters.push({
