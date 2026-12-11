@@ -32,6 +32,33 @@ npm run dev
 
 The application is then reachable on the local development server.
 
+## Build the static export
+
+The application ships as static files. Nothing on the server runs the
+application; the browser does.
+
+```bash
+npm run build
+npm start
+```
+
+`npm run build` writes the export to `out/`. `npm start` serves it on
+`http://127.0.0.1:3000`; set `PORT` to serve it elsewhere.
+
+## Run it as a container
+
+The repository carries a Dockerfile that builds the export and serves it
+with nginx as an unprivileged user:
+
+```bash
+docker compose up --build
+```
+
+It is then reachable on `http://127.0.0.1:8080`. The container runs as an
+unprivileged user with no capabilities, a read-only filesystem, and a small
+temporary filesystem, and it publishes its port on the loopback interface
+only.
+
 ## Use it as an installed app
 
 OpenDV is installable. Once released, a browser will offer to install it, and
