@@ -30,7 +30,11 @@ function candidateUrls(target, baseUrl) {
 // Finds the first route whose page exposes the target's marker element.
 // Returns null when the target is not present, which the caller reports as a
 // skip rather than a failure.
-export async function resolveTarget(browser, target, baseUrl) {
+export async function resolveTarget(browser, target, baseUrl, { mode = 'app' } = {}) {
+  // The application exposes the target through its own selectors, and the
+  // static fixture through the markers it was built with. The two are
+  // different elements, so the mode decides which set is looked for.
+  const markers = mode === 'fixture' ? (target.fixtureMarkers ?? []) : (target.selectors ?? []);
   for (const url of candidateUrls(target, baseUrl)) {
     const opened = await browser.runJson(['open', url], { allowFailure: true });
     if (!opened.success) continue;
@@ -38,7 +42,16 @@ export async function resolveTarget(browser, target, baseUrl) {
     const loaded = await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
     if (!loaded.success) continue;
 
-    for (const marker of target.fixtureMarkers ?? []) {
+    // The target may only appear once the application is put into a state -
+    // the data panel is on screen only after the Data tab is selected - so
+    // the setup steps run before the marker is looked for.
+    if (mode === 'app') {
+      for (const step of target.setup ?? []) {
+        await browser.runJson(step, { allowFailure: true });
+      }
+    }
+
+    for (const marker of markers) {
       const found = await browser.runJson(['get', 'count', marker], { allowFailure: true });
       const count = found.success ? (found.data?.count ?? 0) : 0;
       if (count > 0) return { url, marker };
@@ -59,13 +72,13 @@ export async function checkTarget(browser, config, target, scheme, { update = fa
   const actual = actualPath(config, target.id, scheme, mode);
 
   if (update) {
-    const captured = await capture(browser, config, target, scheme, actual);
+    const captured = await capture(browser, config, target, scheme, actual, mode);
     await ensureDir(baseline);
     await copyFile(actual, baseline);
     return { status: 'written', baseline, actual, sha256: captured.sha256 };
   }
 
-  const captured = await capture(browser, config, target, scheme, actual);
+  const captured = await capture(browser, config, target, scheme, actual, mode);
 
   if (!existsSync(baseline)) {
     return { status: 'no-baseline', baseline, actual, sha256: captured.sha256 };
@@ -90,8 +103,8 @@ export async function checkDeterminism(browser, config, target, scheme, mode = '
   const actual = actualPath(config, target.id, scheme, mode);
   const repeat = actual.replace(/\.png$/, '.repeat.png');
 
-  const first = await capture(browser, config, target, scheme, actual);
-  const second = await capture(browser, config, target, scheme, repeat);
+  const first = await capture(browser, config, target, scheme, actual, mode);
+  const second = await capture(browser, config, target, scheme, repeat, mode);
 
   let againstBaseline = null;
   if (existsSync(baseline)) {

@@ -366,6 +366,7 @@ export function Workspace() {
             return (
               <Button
                 key={item.id}
+                data-testid={`rail-${item.id}`}
                 variant={rail === item.id ? "secondary" : "ghost"}
                 size="sm"
                 aria-pressed={rail === item.id}

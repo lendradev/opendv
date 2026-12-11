@@ -91,7 +91,7 @@ async function main() {
     );
 
     for (const target of targets) {
-      const resolved = await resolveTarget(browser, target, baseUrl);
+      const resolved = await resolveTarget(browser, target, baseUrl, { mode: captureMode });
 
       if (!resolved) {
         const reason = `no route exposed ${target.fixtureMarkers?.join(' or ') ?? target.selectors.join(' or ')}`;

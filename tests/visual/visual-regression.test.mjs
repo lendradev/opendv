@@ -69,7 +69,7 @@ for (const id of TARGETS) {
     const target = targetById(id);
 
     await withBrowser(async (browser) => {
-      const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL);
+      const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL, { mode: "fixture" });
       assert.ok(resolved, `fixture must expose ${target.fixtureMarkers.join(' or ')}`);
 
       for (const scheme of config.schemes) {
@@ -105,8 +105,8 @@ test('visual: the report canvas and visual properties panel differ from each oth
   const properties = targetById('visual-properties');
 
   await withBrowser(async (browser) => {
-    const canvasResolved = await resolveTarget(browser, canvas, FIXTURE_BASE_URL);
-    const propertiesResolved = await resolveTarget(browser, properties, FIXTURE_BASE_URL);
+    const canvasResolved = await resolveTarget(browser, canvas, FIXTURE_BASE_URL, { mode: "fixture" });
+    const propertiesResolved = await resolveTarget(browser, properties, FIXTURE_BASE_URL, { mode: "fixture" });
     assert.ok(canvasResolved, 'fixture must expose the report canvas');
     assert.ok(propertiesResolved, 'fixture must expose the visual properties panel');
 
@@ -132,7 +132,7 @@ test('visual: light and dark captures are genuinely different', async (t) => {
   const target = targetById('report-canvas');
 
   await withBrowser(async (browser) => {
-    const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL);
+    const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL, { mode: "fixture" });
     assert.ok(resolved, 'fixture must expose the report canvas');
 
     const light = await checkTarget(browser, config, target, 'light', { mode: 'fixture' });
@@ -158,7 +158,7 @@ test('visual: capture is deterministic across repeated runs', async (t) => {
   const target = targetById('report-canvas');
 
   await withBrowser(async (browser) => {
-    const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL);
+    const resolved = await resolveTarget(browser, target, FIXTURE_BASE_URL, { mode: "fixture" });
     assert.ok(resolved, 'fixture must expose the report canvas');
 
     for (const scheme of config.schemes) {

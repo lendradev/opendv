@@ -147,10 +147,58 @@ export const STABILIZE_SCRIPT = `(function () {
     : Promise.resolve('no-fonts-api');
 })()`;
 
+// Waits until the page has stopped drawing.
+//
+// A theme change is noticed by the application, which repaints its charts on
+// the next frame. A screenshot taken before that repaint lands shows the old
+// colours, so the capture would differ from one taken a moment later.
+//
+// Waiting a fixed number of frames is not enough: the repaint travels
+// through an observer, a state update and a chart redraw, and how long that
+// takes depends on the machine. The canvases are therefore sampled until two
+// consecutive samples agree, which means the page has stopped changing.
+export const SETTLE_SCRIPT = `(function () {
+  return new Promise(function (resolve) {
+    var maxWait = 4000;
+    var started = Date.now();
+    var previous = null;
+    function sample() {
+      var canvases = document.querySelectorAll('canvas');
+      var parts = [];
+      for (var i = 0; i < canvases.length; i++) {
+        var c = canvases[i];
+        try {
+          parts.push(c.toDataURL().length + ':' + c.toDataURL().slice(-64));
+        } catch (error) {
+          parts.push('unreadable');
+        }
+      }
+      return parts.join('|');
+    }
+    function tick() {
+      var current = sample();
+      if (current === previous) { resolve('settled'); return; }
+      previous = current;
+      if (Date.now() - started > maxWait) { resolve('settled-by-timeout'); return; }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  });
+})()`;
+
 export async function stabilize(page) {
   const result = await page.runJson(['eval', STABILIZE_SCRIPT]);
   if (!result.success) {
     throw new VisualHarnessError('Failed to stabilize page for capture', { detail: result.error });
+  }
+  return result.data?.result;
+}
+
+// Waits for the page to finish drawing before a screenshot is taken.
+export async function settle(page) {
+  const result = await page.runJson(['eval', SETTLE_SCRIPT]);
+  if (!result.success) {
+    throw new VisualHarnessError('Failed to settle page for capture', { detail: result.error });
   }
   return result.data?.result;
 }
@@ -178,15 +226,34 @@ export async function ensureDir(filePath) {
 
 // Captures one target in one color scheme and writes it to `outPath`.
 // Returns { path, sha256, bytes } so the caller can compare deterministically.
-export async function capture(page, config, target, scheme, outPath) {
+export async function capture(page, config, target, scheme, outPath, mode = 'app') {
   await ensureDir(outPath);
+
+  // The page is frozen before anything changes. A theme change or a state
+  // change would otherwise start a transition, and a capture taken while
+  // that transition is running records a colour the page only passes
+  // through.
+  await stabilize(page);
+
   const schemeArgs = scheme === 'dark' ? ['set', 'media', 'dark', 'reduced-motion'] : ['set', 'media', 'light', 'reduced-motion'];
   const setResult = await page.runJson(schemeArgs);
   if (!setResult.success) {
     throw new VisualHarnessError(`Failed to set color scheme ${scheme}`, { detail: setResult.error });
   }
 
-  await stabilize(page);
+  // The application chooses its theme by putting a class on the document
+  // element, and it reads the operating system preference only as the
+  // starting point. Emulating the media query therefore does not change
+  // what the application draws, so the class is set as well.
+  if (mode === 'app' && config.darkClass) {
+    const classResult = await page.runJson([
+      'eval',
+      `document.documentElement.classList.toggle('dark', ${scheme === 'dark'})`,
+    ]);
+    if (!classResult.success) {
+      throw new VisualHarnessError('Failed to set the theme class', { detail: classResult.error });
+    }
+  }
 
   const viewport = config.viewport;
   const viewportResult = await page.runJson([
@@ -199,6 +266,27 @@ export async function capture(page, config, target, scheme, outPath) {
   if (!viewportResult.success) {
     throw new VisualHarnessError('Failed to set viewport', { detail: viewportResult.error });
   }
+
+  // A target may need the application put into a state before it can be
+  // photographed - the data panel is only on screen once the Data tab is
+  // selected. The steps are listed per target so the state is part of the
+  // configuration rather than hidden in the harness.
+  if (mode === 'app') {
+    for (const step of target.setup ?? []) {
+      const done = await page.runJson(step, { allowFailure: true });
+      if (!done.success) {
+        throw new VisualHarnessError(`Setup step failed for "${target.id}": ${step.join(' ')}`, {
+          detail: done.error,
+        });
+      }
+    }
+  }
+
+  // Every change that makes the page look different has now been made: the
+  // theme, the viewport and the target's own state. The page is given time
+  // to draw the result before it is photographed, or the capture records a
+  // half-finished frame.
+  await settle(page);
 
   // The target may name more than one acceptable selector (a panel that the
   // application calls either data-panel or model-panel). The first one that

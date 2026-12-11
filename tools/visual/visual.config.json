@@ -6,6 +6,7 @@
   "schemes": ["light", "dark"],
   "channelTolerance": 0,
   "readyTimeoutMs": 10000,
+  "darkClass": "dark",
   "paths": {
     "baselines": "visual-regression/baselines",
     "actual": "visual-regression/actual",
@@ -38,6 +39,7 @@
       "routes": ["/data", "/model", "/", "/report"],
       "selectors": ["[data-testid=\"data-panel\"]", "[data-testid=\"model-panel\"]"],
       "fixtureMarkers": ["[data-testid=\"data-table\"]"],
+      "setup": [["click", "[data-testid=\"rail-data\"]"]],
       "capture": "element"
     }
   ]
