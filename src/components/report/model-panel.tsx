@@ -7,9 +7,10 @@
 // that is what makes a slicer in one table narrow a visual built on another.
 
 import * as React from "react";
-import { ArrowRight, Link2 } from "lucide-react";
+import { ArrowRight, Link2, Pencil, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { MeasureEditor } from "@/components/report/measure-editor";
 import { RelationshipEditor } from "@/components/report/relationship-editor";
 import type { Column, Measure, Relationship } from "@/src/engine/model";
@@ -32,6 +33,12 @@ export interface ModelPanelProps {
   onAddMeasure: (measure: Measure) => void;
   /** Called with the relationship to add. */
   onAddRelationship: (relationship: Relationship) => void;
+  /** Called with the name of the measure to remove. */
+  onRemoveMeasure: (name: string) => void;
+  /** Called with the name of the relationship to remove. */
+  onRemoveRelationship: (name: string) => void;
+  /** Called with the previous name and the measure that replaces it. */
+  onUpdateMeasure?: (previousName: string, measure: Measure) => void;
 }
 
 export function ModelPanel({
@@ -40,7 +47,14 @@ export function ModelPanel({
   columns,
   onAddMeasure,
   onAddRelationship,
+  onRemoveMeasure,
+  onRemoveRelationship,
+  onUpdateMeasure,
 }: ModelPanelProps) {
+  // The measure being changed is held here, because the editor is opened
+  // from the list of measures as well as from the button that makes a new
+  // one.
+  const [editing, setEditing] = React.useState<Measure | null>(null);
   return (
     <div data-testid="model-panel" className="flex h-full flex-col">
       <div className="border-border border-b px-4 py-3">
@@ -95,6 +109,18 @@ export function ModelPanel({
                         : "from the one side only"}
                     </span>
                   </p>
+                  <div className="mt-2 flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      data-testid={`remove-relationship-${relationship.name}`}
+                      onClick={() => onRemoveRelationship(relationship.name)}
+                    >
+                      <Trash2 className="size-3" />
+                      Remove
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -109,6 +135,9 @@ export function ModelPanel({
             measures={measures}
             columns={columns}
             onAdd={onAddMeasure}
+            onUpdate={onUpdateMeasure}
+            editing={editing}
+            onEditingChange={setEditing}
           />
           {measures.length === 0 ? (
             <p className="text-muted-foreground mt-2 text-xs">
@@ -125,6 +154,33 @@ export function ModelPanel({
                   <p className="text-muted-foreground mt-1 font-mono text-xs break-words">
                     {measure.expression}
                   </p>
+                  <div className="mt-2 flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      data-testid={`edit-measure-${measure.name}`}
+                      onClick={() =>
+                        setEditing({
+                          name: measure.name,
+                          expression: measure.expression,
+                        })
+                      }
+                    >
+                      <Pencil className="size-3" />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      data-testid={`remove-measure-${measure.name}`}
+                      onClick={() => onRemoveMeasure(measure.name)}
+                    >
+                      <Trash2 className="size-3" />
+                      Remove
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>

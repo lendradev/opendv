@@ -50,6 +50,8 @@ export interface ReportCanvasProps {
   onAdd: (type: string) => void;
   /** Called with the id of the visual to remove. */
   onRemove: (id: string) => void;
+  /** Whether there is data to draw a visual from. */
+  canAdd: boolean;
 }
 
 export function ReportCanvas({
@@ -58,6 +60,7 @@ export function ReportCanvas({
   onSelect,
   onAdd,
   onRemove,
+  canAdd,
 }: ReportCanvasProps) {
   const ordered = useMemo(
     () => [...visuals].sort((a, b) => a.row - b.row || a.column - b.column),
@@ -70,23 +73,37 @@ export function ReportCanvas({
         onAdd={onAdd}
         onRemove={() => selectedId && onRemove(selectedId)}
         canRemove={selectedId !== null}
+        canAdd={canAdd}
       />
       <div
         data-testid="report-canvas"
         className="bg-muted/40 h-full overflow-auto p-4"
         onClick={() => onSelect(null)}
       >
-        <div className="grid grid-cols-6 gap-4">
-          {ordered.map((visual) => (
-            <VisualCard
-              key={visual.id}
-              visual={visual}
-              selected={visual.id === selectedId}
-              onSelect={onSelect}
-              onRemove={onRemove}
-            />
-          ))}
-        </div>
+        {ordered.length === 0 ? (
+          <div
+            data-testid="canvas-empty"
+            className="text-muted-foreground flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center"
+          >
+            <p className="text-sm">No visuals yet.</p>
+            <p className="text-xs">
+              Open a file in the Data panel, then add a visual from the
+              toolbar above.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-6 gap-4">
+            {ordered.map((visual) => (
+              <VisualCard
+                key={visual.id}
+                visual={visual}
+                selected={visual.id === selectedId}
+                onSelect={onSelect}
+                onRemove={onRemove}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

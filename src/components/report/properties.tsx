@@ -9,7 +9,7 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
-import { DRAG_MIME } from "@/components/report/field-list";
+import { DRAG_MIME, qualifiedName } from "@/components/report/field-list";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
 
 export interface PropertiesPaneProps {
@@ -26,26 +26,30 @@ export interface PropertiesPaneProps {
   onBindingChange: (slot: string, role: string, field: string | null) => void;
   /** Called when a slot binds the picked field, so the pick is cleared. */
   onPendingUsed?: () => void;
+  /** Called when the title of the visual is changed. */
+  onTitleChange?: (title: string) => void;
 }
 
-/** The slots a visual of each kind offers, in the order they are shown. */
+/**
+ * The slots a visual of each kind offers, in the order they are shown.
+ *
+ * Only the slots that change the chart are offered. A slot that the chart
+ * ignores would be a promise the interface does not keep.
+ */
 const SLOTS_BY_TYPE: Record<string, { slot: string; role: string; label: string }[]> = {
   bar: [
     { slot: "x", role: "axis", label: "Axis" },
     { slot: "y", role: "value", label: "Value" },
     { slot: "series", role: "series", label: "Series" },
-    { slot: "tooltip", role: "tooltip", label: "Tooltip" },
   ],
   line: [
     { slot: "x", role: "axis", label: "Axis" },
     { slot: "y", role: "value", label: "Value" },
     { slot: "series", role: "series", label: "Series" },
-    { slot: "tooltip", role: "tooltip", label: "Tooltip" },
   ],
   pie: [
     { slot: "category", role: "axis", label: "Category" },
     { slot: "value", role: "value", label: "Value" },
-    { slot: "legend", role: "legend", label: "Legend" },
   ],
   table: [
     { slot: "column", role: "detail", label: "Columns" },
@@ -59,6 +63,7 @@ export function PropertiesPane({
   pendingField,
   onBindingChange,
   onPendingUsed,
+  onTitleChange,
 }: PropertiesPaneProps) {
   if (!spec) {
     return (
@@ -83,6 +88,24 @@ export function PropertiesPane({
       </div>
 
       <div className="flex-1 overflow-auto p-4">
+        {onTitleChange ? (
+          <div className="mb-4">
+            <label
+              htmlFor="visual-title"
+              className="text-muted-foreground mb-1 block text-xs font-medium"
+            >
+              Title
+            </label>
+            <input
+              id="visual-title"
+              data-testid="visual-title"
+              value={spec.title ?? ""}
+              onChange={(event) => onTitleChange(event.target.value)}
+              className="border-input bg-background focus-visible:ring-ring h-8 w-full rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-none"
+            />
+          </div>
+        ) : null}
+
         <p className="text-muted-foreground mb-3 text-xs">
           Drag a field into a slot, or pick a field on the left and click the
           slot. The slot decides how the field is used: an axis groups, a
@@ -194,7 +217,7 @@ function SlotBinding({
         {grouped.map((group) => (
           <optgroup key={group.label} label={group.label}>
             {group.fields.map((entry) => (
-              <option key={entry.name} value={entry.name}>
+              <option key={qualifiedName(entry)} value={qualifiedName(entry)}>
                 {entry.name}
               </option>
             ))}
@@ -223,7 +246,7 @@ function describeField(
   field: string,
   fields: FieldDescriptor[],
 ): string {
-  const found = fields.find((entry) => entry.name === field);
+  const found = fields.find((entry) => qualifiedName(entry) === field);
   if (!found) return field;
   return cn(found.table, "·", found.kind, "·", found.type);
 }

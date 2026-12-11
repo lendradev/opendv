@@ -58,6 +58,17 @@ export function checkMeasure(
     }
   }
 
+  // A measure that carries the name of a column cannot be used: the engine
+  // would have to choose between the two, and it would silently change the
+  // meaning of the visuals that already bind that column.
+  if (known.has(name.trim())) {
+    return {
+      ok: false,
+      message: `"${name.trim()}" is the name of a column. A measure needs a name of its own.`,
+      columns: [],
+    };
+  }
+
   const unknown = named.filter(
     (candidate) => !known.has(candidate) && !isMeasureName(candidate, name),
   );

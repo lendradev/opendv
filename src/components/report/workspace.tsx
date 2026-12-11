@@ -41,7 +41,7 @@ import {
 } from "@/lib/report/filters";
 import { Slicer } from "@/components/report/slicer";
 import { DataPanel } from "@/components/report/data-panel";
-import { FieldList } from "@/components/report/field-list";
+import { FieldList, qualifiedName } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
 import { PropertiesPane } from "@/components/report/properties";
 import {
@@ -62,126 +62,70 @@ const RAIL_ITEMS: { id: Rail; label: string; icon: React.ComponentType<{ classNa
   { id: "report", label: "Report", icon: BarChart3 },
 ];
 
-const FIELDS: FieldDescriptor[] = [
-  { name: "Region", table: "Sales", kind: "column", type: "string" },
-  { name: "Quarter", table: "Sales", kind: "column", type: "string" },
-  { name: "Amount", table: "Sales", kind: "column", type: "number" },
-  { name: "Category", table: "Products", kind: "column", type: "string" },
-  { name: "Total Sales", table: "Sales", kind: "measure", type: "number" },
-];
-
-const RELATIONSHIPS: RelationshipSummary[] = [
-  {
-    name: "Sales-Product",
-    fromTable: "Sales",
-    fromColumn: "ProductKey",
-    toTable: "Products",
-    toColumn: "ProductKey",
-    crossFilter: "single",
-  },
-];
-
-const MEASURES = [{ name: "Total Sales", expression: "SUM(Sales.Amount)" }];
-
-const INITIAL_VISUALS: CanvasVisual[] = [
-  {
-    id: "revenue-by-region",
-    spec: {
-      type: "bar",
-      title: "Revenue by region",
-      bindings: [
-        { slot: "x", role: "axis", field: "Region" },
-        { slot: "y", role: "value", field: "Total Sales" },
-      ],
-    },
-    state: {
-      kind: "ready",
-      data: {
-        categories: ["North", "South", "East", "West"],
-        series: [
-          { name: "Total Sales", values: [48200, 31500, 27100, 19800] },
-        ],
-      },
-    },
-    column: 1,
-    row: 1,
-    width: 3,
-    height: 2,
-  },
-  {
-    id: "revenue-by-quarter",
-    spec: {
-      type: "line",
-      title: "Revenue by quarter",
-      bindings: [
-        { slot: "x", role: "axis", field: "Quarter" },
-        { slot: "y", role: "value", field: "Total Sales" },
-      ],
-    },
-    state: {
-      kind: "ready",
-      data: {
-        categories: ["Q1", "Q2", "Q3", "Q4"],
-        series: [
-          { name: "Total Sales", values: [31200, 41800, 29600, 24000] },
-        ],
-      },
-    },
-    column: 4,
-    row: 1,
-    width: 3,
-    height: 2,
-  },
-  {
-    id: "share-by-category",
-    spec: {
-      type: "pie",
-      title: "Share by category",
-      bindings: [
-        { slot: "category", role: "axis", field: "Category" },
-        { slot: "value", role: "value", field: "Total Sales" },
-      ],
-    },
-    state: {
-      kind: "ready",
-      data: {
-        categories: ["Tools", "Outdoor", "Kitchen", "Office"],
-        series: [
-          { name: "Total Sales", values: [54000, 38000, 22000, 12600] },
-        ],
-      },
-    },
-    column: 1,
-    row: 3,
-    width: 3,
-    height: 2,
-  },
-  {
-    id: "detail-table",
-    spec: {
-      type: "table",
-      title: "Detail",
-      bindings: [
-        { slot: "column", role: "detail", field: "Region" },
-        { slot: "value", role: "value", field: "Total Sales" },
-      ],
-    },
-    state: {
-      kind: "ready",
-      data: {
-        categories: ["North", "South", "East", "West"],
-        series: [{ name: "Total Sales", values: [48200, 31500, 27100, 19800] }],
-      },
-    },
-    column: 4,
-    row: 3,
-    width: 3,
-    height: 2,
-  },
-];
+const FIELDS: FieldDescriptor[] = [];
+const RELATIONSHIPS: RelationshipSummary[] = [];
+const MEASURES: { name: string; expression: string }[] = [];
 
 /** The number of columns on the canvas grid. */
 const GRID_COLUMNS = 6;
+
+/**
+ * The title a new visual gets.
+ *
+ * The title says what the visual shows, so it is built from the fields
+ * that are bound to it. Two visuals of the same kind over different fields
+ * therefore get different titles, and a report of several visuals can be
+ * told apart.
+ */
+function visualTitle(
+  type: string,
+  bindings: VisualSpec["bindings"],
+): string {
+  const axis = bindings.find((binding) => binding.role === "axis");
+  const value = bindings.find((binding) => binding.role === "value");
+  if (axis && value) {
+    return `${shortName(axis.field)} by ${shortName(value.field)}`;
+  }
+  if (value) return `${type} of ${shortName(value.field)}`;
+  if (axis) return `${type} of ${shortName(axis.field)}`;
+  return type;
+}
+
+/** The name of a field without the table it lives in. */
+function shortName(field: string): string {
+  const parts = field.split(".");
+  return parts[parts.length - 1];
+}
+
+/**
+ * Turns a failure into something the reader can act on.
+ *
+ * The engine says what went wrong in its own words, and those words are
+ * about tables and columns rather than about the work in front of the
+ * reader. Each failure is given the step that answers it.
+ */
+function explainError(caught: unknown): string {
+  if (!(caught instanceof Error)) {
+    return "The query could not be run.";
+  }
+  const code = (caught as { code?: string }).code;
+  switch (code) {
+    case "UNKNOWN_FIELD":
+      return "This visual reads a field the model does not hold. Pick another field for the slot, or open the file that holds it.";
+    case "AMBIGUOUS_FIELD":
+      return "A field of this name exists in more than one table. Bind the field that names its table.";
+    case "UNREACHABLE_FIELD":
+      return "This visual reads a field from a table that is not connected to the rest of the model. Relate the tables in the Model panel first.";
+    case "INVALID_MEASURE":
+      return "A measure of this report cannot be read. Open the Model panel and check the measure.";
+    case "INVALID_FILTER":
+      return "A filter of this report names a field the model does not hold. Clear the filters in the Data panel.";
+    case "NO_BASE_TABLE":
+      return "There is no table to read. Open a file in the Data panel.";
+    default:
+      return caught.message;
+  }
+}
 
 /**
  * Finds a place on the grid where a visual does not cover another one.
@@ -209,10 +153,8 @@ function nextFreeSpot(visuals: CanvasVisual[]): { column: number; row: number } 
 
 export function Workspace() {
   const [rail, setRail] = useState<Rail>("report");
-  const [visuals, setVisuals] = useState<CanvasVisual[]>(INITIAL_VISUALS);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    INITIAL_VISUALS[0]?.id ?? null,
-  );
+  const [visuals, setVisuals] = useState<CanvasVisual[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
   const [model, setModel] = useState<Model | null>(null);
@@ -254,12 +196,13 @@ export function Workspace() {
       })),
       fields,
       filters,
+      sources,
     });
     setHistoryState({
       canUndo: history.current.canUndo(),
       canRedo: history.current.canRedo(),
     });
-  }, [model, visuals, fields, filters]);
+  }, [model, visuals, fields, filters, sources]);
 
   // A change is recorded when the report changes. The result of running
   // the queries is not a change the user made, and it does not count as
@@ -270,9 +213,17 @@ export function Workspace() {
   }, [record]);
 
   /** Puts the report back as it was, or as it will be. */
+  /**
+   * Puts the report back as it was, or as it will be.
+   *
+   * The files are read back into the engine first, because a report that
+   * remembers its model but not its data describes tables the engine no
+   * longer holds, and every visual of it stops working.
+   */
   const applyState = React.useCallback((state: ReportState | null) => {
     if (!state) return;
     setModel(state.model);
+    setSources(state.sources);
     setVisuals(
       state.visuals.map((visual) => ({
         ...visual,
@@ -286,6 +237,17 @@ export function Workspace() {
       canUndo: history.current.canUndo(),
       canRedo: history.current.canRedo(),
     });
+    void (async () => {
+      try {
+        const handle = await engineOnce();
+        for (const [name, text] of Object.entries(state.sources)) {
+          await handle.loadCsv(name, text);
+        }
+      } catch {
+        // Without the engine the report cannot be run, but the model and the
+        // visuals still can, so they are put back either way.
+      }
+    })();
   }, []);
 
   const undo = React.useCallback(() => {
@@ -301,6 +263,18 @@ export function Workspace() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
       if (event.key.toLowerCase() !== "z") return;
+      // A field the reader is typing into takes the shortcut for itself:
+      // undo in a name field has to undo the typing, not the report.
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
       event.preventDefault();
       if (event.shiftKey) {
         redo();
@@ -543,7 +517,6 @@ export function Workspace() {
   const handleAddVisual = useCallback(
     (type: string) => {
       setVisuals((current) => {
-        const first = current[0];
         const bindings: VisualSpec["bindings"] = [];
         const categorical = fields.find((field) => field.kind === "column" && field.type !== "number");
         const numeric = fields.find((field) => field.kind === "column" && field.type === "number");
@@ -553,12 +526,24 @@ export function Workspace() {
         const valueSlot = type === "pie" ? "value" : type === "table" ? "value" : "y";
 
         if (categorical) {
-          bindings.push({ slot: axisSlot, role: "axis", field: categorical.name });
+          bindings.push({
+            slot: axisSlot,
+            role: "axis",
+            field: qualifiedName(categorical),
+          });
         }
         if (numeric) {
-          bindings.push({ slot: valueSlot, role: "value", field: numeric.name });
+          bindings.push({
+            slot: valueSlot,
+            role: "value",
+            field: qualifiedName(numeric),
+          });
         } else if (measure) {
-          bindings.push({ slot: valueSlot, role: "value", field: measure.name });
+          bindings.push({
+            slot: valueSlot,
+            role: "value",
+            field: qualifiedName(measure),
+          });
         }
 
         // The visual goes into the first place on the grid that is free.
@@ -567,7 +552,9 @@ export function Workspace() {
           id: `visual-${type}-${Date.now()}`,
           spec: {
             type,
-            title: `${first?.spec.title ?? "Visual"} (${type})`,
+            // The title names what the visual shows, so it is built from
+            // its own bindings rather than from another visual.
+            title: visualTitle(type, bindings),
             bindings,
           },
           state: { kind: "loading", message: "Running the query" },
@@ -581,6 +568,20 @@ export function Workspace() {
       });
     },
     [fields],
+  );
+
+  /** Changes the title of the selected visual. */
+  const handleTitleChange = useCallback(
+    (title: string) => {
+      setVisuals((current) =>
+        current.map((visual) =>
+          visual.id === selectedId
+            ? { ...visual, spec: { ...visual.spec, title } }
+            : visual,
+        ),
+      );
+    },
+    [selectedId],
   );
 
   /** Removes a visual from the canvas. */
@@ -617,6 +618,100 @@ export function Workspace() {
     },
     [model],
   );
+
+  /**
+   * Replaces a measure with a changed one.
+   *
+   * A measure that changes its name is renamed in the field list and in
+   * every visual bound to it, so that a change of the name does not leave
+   * a visual reading a measure that is gone.
+   */
+  const handleUpdateMeasure = useCallback(
+    (previousName: string, measure: Measure) => {
+      setModel((current) =>
+        current
+          ? {
+              ...current,
+              measures: current.measures.map((existing) =>
+                existing.name === previousName ? measure : existing,
+              ),
+            }
+          : current,
+      );
+      setFields((existing) =>
+        existing.map((field) =>
+          field.kind === "measure" && field.name === previousName
+            ? { ...field, name: measure.name }
+            : field,
+        ),
+      );
+      setVisuals((current) =>
+        current.map((visual) => ({
+          ...visual,
+          spec: {
+            ...visual.spec,
+            bindings: visual.spec.bindings.map((binding) =>
+              binding.field === previousName
+                ? { ...binding, field: measure.name }
+                : binding,
+            ),
+          },
+        })),
+      );
+    },
+    [],
+  );
+
+  /**
+   * Removes a measure from the model.
+   *
+   * A measure that is removed is removed from the field list too, and any
+   * visual bound to it says so rather than reading a field that is gone.
+   */
+  const handleRemoveMeasure = useCallback((name: string) => {
+    setModel((current) =>
+      current
+        ? {
+            ...current,
+            measures: current.measures.filter((measure) => measure.name !== name),
+          }
+        : current,
+    );
+    setFields((existing) =>
+      existing.filter(
+        (field) => !(field.kind === "measure" && field.name === name),
+      ),
+    );
+    setVisuals((current) =>
+      current.map((visual) => {
+        const bound = visual.spec.bindings.some(
+          (binding) => binding.field === name,
+        );
+        if (!bound) return visual;
+        return {
+          ...visual,
+          state: {
+            kind: "error",
+            message: `This visual reads the measure "${name}", which has been removed. Bind another field to it.`,
+          },
+        };
+      }),
+    );
+  }, []);
+
+  /** Removes a relationship from the model. */
+  const handleRemoveRelationship = useCallback((name: string) => {
+    setModel((current) =>
+      current
+        ? {
+            ...current,
+            relationships: current.relationships.filter(
+              (relationship) => relationship.name !== name,
+            ),
+          }
+        : current,
+    );
+  }, []);
 
   /**
    * Runs every visual against the model and puts the results back.
@@ -661,10 +756,7 @@ export function Workspace() {
           ...visual,
           state: {
             kind: "error",
-            message:
-              caught instanceof Error
-                ? caught.message
-                : "The query could not be run.",
+            message: explainError(caught),
           },
         });
       }
@@ -760,8 +852,10 @@ export function Workspace() {
         })),
       );
       setSelectedId(stored.visuals[0]?.id ?? null);
-      setFields(
-        stored.model.tables.flatMap((table) =>
+      // The measures belong to the field list too: a visual bound to a
+      // measure has to be able to find it again after a reload.
+      setFields([
+        ...stored.model.tables.flatMap((table) =>
           table.columns.map((column) => ({
             name: column.name,
             table: table.name,
@@ -769,12 +863,28 @@ export function Workspace() {
             type: column.type,
           })),
         ),
-      );
-      setRowCounts(
-        Object.fromEntries(
-          stored.model.tables.map((table) => [table.name, 0]),
-        ),
-      );
+        ...stored.model.measures.map((measure) => ({
+          name: measure.name,
+          table: "",
+          kind: "measure" as const,
+          type: "number",
+        })),
+      ]);
+      // The row counts are counted again, because the files have just been
+      // read back into the engine and a table that shows no rows is a table
+      // the reader has just opened.
+      const counts: Record<string, number> = {};
+      try {
+        const handle = await engineOnce();
+        for (const table of stored.model.tables) {
+          counts[table.name] = (await handle.rows(table.name)).length;
+        }
+      } catch {
+        // Without the engine the counts are unknown, and zero is a fair
+        // answer for a table whose rows cannot be read.
+      }
+      if (cancelled) return;
+      setRowCounts(counts);
     })();
     return () => {
       cancelled = true;
@@ -841,6 +951,16 @@ export function Workspace() {
             variant="ghost"
             size="sm"
             onClick={() => {
+              // Starting a new report throws the old one away, and the old
+              // one is the only copy of the work. The reader is asked
+              // first.
+              if (
+                !window.confirm(
+                  "Start a new report? The current report and the files it holds are removed from this device.",
+                )
+              ) {
+                return;
+              }
               setModel(null);
               setVisuals([]);
               setFields([]);
@@ -861,7 +981,7 @@ export function Workspace() {
           <p
             role="alert"
             data-testid="workspace-error"
-            className="text-destructive max-w-md truncate text-xs"
+            className="text-destructive max-w-md text-xs"
           >
             {error}
           </p>
@@ -971,6 +1091,9 @@ export function Workspace() {
                 columns={modelColumns}
                 onAddMeasure={handleAddMeasure}
                 onAddRelationship={handleAddRelationship}
+                onRemoveMeasure={handleRemoveMeasure}
+                onRemoveRelationship={handleRemoveRelationship}
+                onUpdateMeasure={handleUpdateMeasure}
               />
             )}
           </aside>
@@ -983,6 +1106,7 @@ export function Workspace() {
             onSelect={setSelectedId}
             onAdd={handleAddVisual}
             onRemove={handleRemoveVisual}
+            canAdd={model !== null}
           />
         </main>
 
@@ -994,6 +1118,7 @@ export function Workspace() {
               pendingField={pendingField}
               onBindingChange={handleBindingChange}
               onPendingUsed={() => setPendingField(null)}
+              onTitleChange={handleTitleChange}
             />
           </aside>
         ) : null}

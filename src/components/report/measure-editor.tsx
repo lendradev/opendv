@@ -6,9 +6,12 @@
 // whether the formula can be used, and hands the finished measure back.
 // The check is the same one the engine makes, so a measure that is accepted
 // here is a measure that runs.
+//
+// The editor makes a new measure and changes an existing one. Which of the
+// two it does is decided by the panel that owns it, because the panel is the
+// one that knows which measure the reader chose.
 
 import * as React from "react";
-import { useState } from "react";
 import { Check, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -23,25 +26,66 @@ export interface MeasureEditorProps {
   columns: Map<string, Map<string, Column>>;
   /** Called with the measure to add. */
   onAdd: (measure: Measure) => void;
+  /** Called with the previous name and the measure that replaces it. */
+  onUpdate?: (previousName: string, measure: Measure) => void;
+  /** The measure being changed, if any. */
+  editing?: Measure | null;
+  /** Called when the editor is opened for a measure, or closed. */
+  onEditingChange?: (measure: Measure | null) => void;
 }
 
-export function MeasureEditor({ measures, columns, onAdd }: MeasureEditorProps) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [expression, setExpression] = useState("");
+export function MeasureEditor({
+  measures,
+  columns,
+  onAdd,
+  onUpdate,
+  editing = null,
+  onEditingChange,
+}: MeasureEditorProps) {
+  const [open, setOpen] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [expression, setExpression] = React.useState("");
+
+  // The panel asks for a measure to be changed, and the form is filled
+  // with it. A measure that is asked for a second time is filled again,
+  // so a change to it is not lost.
+  React.useEffect(() => {
+    if (!editing) return;
+    setName(editing.name);
+    setExpression(editing.expression);
+    setOpen(true);
+  }, [editing]);
 
   const taken = measures.some(
-    (measure) => measure.name.toLowerCase() === name.trim().toLowerCase(),
+    (measure) =>
+      measure.name.toLowerCase() === name.trim().toLowerCase() &&
+      measure.name !== editing?.name,
   );
   const check = checkMeasure(name, expression, columns);
   const ready = check.ok && !taken;
 
-  const submit = () => {
-    if (!ready) return;
-    onAdd(makeMeasure(name, expression));
+  const close = () => {
+    setOpen(false);
     setName("");
     setExpression("");
-    setOpen(false);
+    onEditingChange?.(null);
+  };
+
+  const startNew = () => {
+    setName("");
+    setExpression("");
+    setOpen(true);
+    onEditingChange?.(null);
+  };
+
+  const submit = () => {
+    if (!ready) return;
+    if (editing && onUpdate) {
+      onUpdate(editing.name, makeMeasure(name, expression));
+    } else {
+      onAdd(makeMeasure(name, expression));
+    }
+    close();
   };
 
   if (!open) {
@@ -51,7 +95,7 @@ export function MeasureEditor({ measures, columns, onAdd }: MeasureEditorProps) 
         variant="outline"
         size="sm"
         className="w-full"
-        onClick={() => setOpen(true)}
+        onClick={startNew}
       >
         <Plus />
         New measure
@@ -65,12 +109,14 @@ export function MeasureEditor({ measures, columns, onAdd }: MeasureEditorProps) 
       className="border-border flex flex-col gap-2 rounded-md border p-2.5"
     >
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium">New measure</p>
+        <p className="text-xs font-medium">
+          {editing ? `Edit "${editing.name}"` : "New measure"}
+        </p>
         <button
           type="button"
           data-testid="close-measure-editor"
           aria-label="Close the measure editor"
-          onClick={() => setOpen(false)}
+          onClick={close}
           className="text-muted-foreground hover:text-foreground"
         >
           <X className="size-3.5" />
@@ -117,7 +163,7 @@ export function MeasureEditor({ measures, columns, onAdd }: MeasureEditorProps) 
         disabled={!ready}
         onClick={submit}
       >
-        Add measure
+        {editing ? "Save measure" : "Add measure"}
       </Button>
     </div>
   );

@@ -37,6 +37,7 @@ function stateWith(field: string): ReportState {
     ],
     fields: [],
     filters: [],
+    sources: {},
   };
 }
 
@@ -101,6 +102,15 @@ test('the result of running a query is not a change', () => {
 
 test('two reports that say different things are not the same', () => {
   assert.equal(sameState(stateWith('Amount'), stateWith('Quantity')), false);
+});
+
+test('a report that lost its file is not the report it was', () => {
+  // The files belong to the report. A report that remembers its model but
+  // not its data describes tables the engine no longer holds, so the two
+  // are different reports.
+  const left = stateWith('Amount');
+  const right = { ...stateWith('Amount'), sources: { sales: 'Region,Amount' } };
+  assert.equal(sameState(left, right), false);
 });
 
 test('the history does not grow for ever', () => {

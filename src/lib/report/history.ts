@@ -25,6 +25,14 @@ export interface ReportState {
   fields: FieldDescriptor[];
   /** The filters the reader had set. */
   filters: ReportFilter[];
+  /**
+   * The text of each file that was opened, by table name.
+   *
+   * The files belong to the report: a report that remembers its model but
+   * not its file describes tables the engine no longer holds, and the
+   * visuals stop working.
+   */
+  sources: Record<string, string>;
 }
 
 /** How many steps are kept. */
@@ -106,6 +114,7 @@ export function sameState(left: ReportState, right: ReportState): boolean {
     left.model === right.model &&
     sameFields(left.fields, right.fields) &&
     sameFilters(left.filters, right.filters) &&
+    sameSources(left.sources, right.sources) &&
     left.visuals.length === right.visuals.length &&
     left.visuals.every((visual, index) => {
       const other = right.visuals[index];
@@ -117,6 +126,21 @@ export function sameState(left: ReportState, right: ReportState): boolean {
         visual.height === other.height &&
         sameSpec(visual.spec, other.spec)
       );
+    })
+  );
+}
+
+function sameSources(
+  left: Record<string, string>,
+  right: Record<string, string>,
+): boolean {
+  const leftNames = Object.keys(left).sort();
+  const rightNames = Object.keys(right).sort();
+  return (
+    leftNames.length === rightNames.length &&
+    leftNames.every((name, index) => {
+      const other = rightNames[index];
+      return name === other && left[name] === right[other];
     })
   );
 }

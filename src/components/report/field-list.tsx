@@ -44,12 +44,24 @@ export function FieldList({ fields, selected, onSelect }: FieldListProps) {
         <FieldRow
           key={`${field.table}.${field.name}`}
           field={field}
-          selected={selected === field.name}
+          selected={selected === qualifiedName(field)}
           onSelect={onSelect}
         />
       ))}
     </div>
   );
+}
+
+/**
+ * The name a field is bound by.
+ *
+ * Two tables may hold a column of the same name, and then the bare name
+ * does not say which one is meant. A column is therefore named by its table
+ * as well. A measure is named by itself: a measure is not a column of a
+ * table, and the engine knows a measure by its own name.
+ */
+export function qualifiedName(field: FieldDescriptor): string {
+  return field.kind === "measure" ? field.name : `${field.table}.${field.name}`;
 }
 
 interface FieldRowProps {
@@ -60,22 +72,23 @@ interface FieldRowProps {
 
 function FieldRow({ field, selected, onSelect }: FieldRowProps) {
   const Icon = field.kind === "measure" ? Sigma : field.type === "number" ? Hash : Columns3;
+  const name = qualifiedName(field);
 
   return (
     <div
       data-testid="field-item"
-      data-field={field.name}
+      data-field={name}
       draggable
       onDragStart={(event) => {
-        event.dataTransfer.setData(DRAG_MIME, field.name);
-        event.dataTransfer.setData("text/plain", field.name);
+        event.dataTransfer.setData(DRAG_MIME, name);
+        event.dataTransfer.setData("text/plain", name);
         event.dataTransfer.effectAllowed = "copy";
       }}
-      onClick={() => onSelect?.(field.name)}
+      onClick={() => onSelect?.(name)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onSelect?.(field.name);
+          onSelect?.(name);
         }
       }}
       role="button"
@@ -90,6 +103,10 @@ function FieldRow({ field, selected, onSelect }: FieldRowProps) {
     >
       <Icon className="text-muted-foreground size-3.5 shrink-0" />
       <span className="flex-1 truncate">{field.name}</span>
+      {/*
+       * The table is shown when more than one table holds a column of this
+       * name, because then the name alone does not say which one is meant.
+       */}
       <span className="text-muted-foreground shrink-0 text-[10px]">
         {field.kind === "measure" ? "measure" : field.type}
       </span>

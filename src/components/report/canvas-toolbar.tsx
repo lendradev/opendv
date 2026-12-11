@@ -27,9 +27,16 @@ export interface CanvasToolbarProps {
   onRemove: () => void;
   /** Whether a visual is selected, and so can be removed. */
   canRemove: boolean;
+  /** Whether there is data to draw a visual from. */
+  canAdd: boolean;
 }
 
-export function CanvasToolbar({ onAdd, onRemove, canRemove }: CanvasToolbarProps) {
+export function CanvasToolbar({
+  onAdd,
+  onRemove,
+  canRemove,
+  canAdd,
+}: CanvasToolbarProps) {
   const menu = React.useRef<HTMLDetailsElement | null>(null);
 
   return (
@@ -37,36 +44,42 @@ export function CanvasToolbar({ onAdd, onRemove, canRemove }: CanvasToolbarProps
       data-testid="canvas-toolbar"
       className="border-border flex items-center gap-2 border-b px-4 py-2"
     >
-      <details ref={menu} className="relative">
-        <summary
-          data-testid="add-visual"
-          className="border-input bg-background hover:bg-accent focus-visible:ring-ring inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <Plus className="size-3.5" />
-          Add visual
-        </summary>
-        <div className="border-border bg-popover absolute top-full left-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-md border p-1 shadow-md">
-          {VISUAL_TYPES.map((entry) => {
-            const Icon = entry.icon;
-            return (
-              <button
-                key={entry.type}
-                type="button"
-                data-testid={`add-visual-${entry.type}`}
-                onClick={() => {
-                  onAdd(entry.type);
-                  // The menu closes so the canvas is visible again.
-                  if (menu.current) menu.current.open = false;
-                }}
-                className="hover:bg-accent flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs"
-              >
-                <Icon className="text-muted-foreground size-3.5" />
-                {entry.label}
-              </button>
-            );
-          })}
-        </div>
-      </details>
+      {canAdd ? (
+        <details ref={menu} className="relative">
+          <summary
+            data-testid="add-visual"
+            className="border-input bg-background hover:bg-accent focus-visible:ring-ring inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <Plus className="size-3.5" />
+            Add visual
+          </summary>
+          <div className="border-border bg-popover absolute top-full left-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-md border p-1 shadow-md">
+            {VISUAL_TYPES.map((entry) => {
+              const Icon = entry.icon;
+              return (
+                <button
+                  key={entry.type}
+                  type="button"
+                  data-testid={`add-visual-${entry.type}`}
+                  onClick={() => {
+                    onAdd(entry.type);
+                    // The menu closes so the canvas is visible again.
+                    if (menu.current) menu.current.open = false;
+                  }}
+                  className="hover:bg-accent flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs"
+                >
+                  <Icon className="text-muted-foreground size-3.5" />
+                  {entry.label}
+                </button>
+              );
+            })}
+          </div>
+        </details>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          Open a file to add a visual.
+        </p>
+      )}
 
       <div className="flex-1" />
 
