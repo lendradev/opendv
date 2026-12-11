@@ -1,0 +1,321 @@
+"use client";
+
+// The report workspace.
+//
+// This is the shell that ties the three panes together: the rail chooses what
+// the left pane shows, the canvas holds the visuals, and the right pane
+// edits the selected one. The state lives here because it is small; the
+// engine lives in a worker, and the model layer knows neither of them.
+
+import * as React from "react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  BarChart3,
+  Database,
+  Moon,
+  Network,
+  PanelRight,
+  Sun,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { DataPanel } from "@/components/report/data-panel";
+import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
+import { PropertiesPane } from "@/components/report/properties";
+import {
+  ReportCanvas,
+  type CanvasVisual,
+} from "@/components/report/canvas";
+import type {
+  FieldDescriptor,
+  VisualSpec,
+  VisualState,
+} from "@/lib/visual/spec";
+
+type Rail = "data" | "model" | "report";
+
+const RAIL_ITEMS: { id: Rail; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "data", label: "Data", icon: Database },
+  { id: "model", label: "Model", icon: Network },
+  { id: "report", label: "Report", icon: BarChart3 },
+];
+
+const FIELDS: FieldDescriptor[] = [
+  { name: "Region", table: "Sales", kind: "column", type: "string" },
+  { name: "Quarter", table: "Sales", kind: "column", type: "string" },
+  { name: "Amount", table: "Sales", kind: "column", type: "number" },
+  { name: "Category", table: "Products", kind: "column", type: "string" },
+  { name: "Total Sales", table: "Sales", kind: "measure", type: "number" },
+];
+
+const RELATIONSHIPS: RelationshipSummary[] = [
+  {
+    name: "Sales-Product",
+    fromTable: "Sales",
+    fromColumn: "ProductKey",
+    toTable: "Products",
+    toColumn: "ProductKey",
+    crossFilter: "single",
+  },
+];
+
+const MEASURES = [{ name: "Total Sales", expression: "SUM(Sales.Amount)" }];
+
+const INITIAL_VISUALS: CanvasVisual[] = [
+  {
+    id: "revenue-by-region",
+    spec: {
+      type: "bar",
+      title: "Revenue by region",
+      bindings: [
+        { slot: "x", role: "axis", field: "Region" },
+        { slot: "y", role: "value", field: "Total Sales" },
+      ],
+    },
+    state: {
+      kind: "ready",
+      data: {
+        categories: ["North", "South", "East", "West"],
+        series: [
+          { name: "Total Sales", values: [48200, 31500, 27100, 19800] },
+        ],
+      },
+    },
+    column: 1,
+    row: 1,
+    width: 3,
+    height: 2,
+  },
+  {
+    id: "revenue-by-quarter",
+    spec: {
+      type: "line",
+      title: "Revenue by quarter",
+      bindings: [
+        { slot: "x", role: "axis", field: "Quarter" },
+        { slot: "y", role: "value", field: "Total Sales" },
+      ],
+    },
+    state: {
+      kind: "ready",
+      data: {
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [
+          { name: "Total Sales", values: [31200, 41800, 29600, 24000] },
+        ],
+      },
+    },
+    column: 4,
+    row: 1,
+    width: 3,
+    height: 2,
+  },
+  {
+    id: "share-by-category",
+    spec: {
+      type: "pie",
+      title: "Share by category",
+      bindings: [
+        { slot: "category", role: "axis", field: "Category" },
+        { slot: "value", role: "value", field: "Total Sales" },
+      ],
+    },
+    state: {
+      kind: "ready",
+      data: {
+        categories: ["Tools", "Outdoor", "Kitchen", "Office"],
+        series: [
+          { name: "Total Sales", values: [54000, 38000, 22000, 12600] },
+        ],
+      },
+    },
+    column: 1,
+    row: 3,
+    width: 3,
+    height: 2,
+  },
+  {
+    id: "detail-table",
+    spec: {
+      type: "table",
+      title: "Detail",
+      bindings: [
+        { slot: "column", role: "detail", field: "Region" },
+        { slot: "value", role: "value", field: "Total Sales" },
+      ],
+    },
+    state: {
+      kind: "ready",
+      data: {
+        categories: ["North", "South", "East", "West"],
+        series: [{ name: "Total Sales", values: [48200, 31500, 27100, 19800] }],
+      },
+    },
+    column: 4,
+    row: 3,
+    width: 3,
+    height: 2,
+  },
+];
+
+export function Workspace() {
+  const [rail, setRail] = useState<Rail>("report");
+  const [visuals, setVisuals] = useState<CanvasVisual[]>(INITIAL_VISUALS);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    INITIAL_VISUALS[0]?.id ?? null,
+  );
+  const [dark, setDark] = useState(false);
+  const [propertiesOpen, setPropertiesOpen] = useState(true);
+
+  const selected = useMemo(
+    () => visuals.find((visual) => visual.id === selectedId) ?? null,
+    [visuals, selectedId],
+  );
+
+  const handleBindingChange = useCallback(
+    (slot: string, role: string, field: string | null) => {
+      setVisuals((current) =>
+        current.map((visual) => {
+          if (visual.id !== selectedId) return visual;
+          const bindings = visual.spec.bindings.filter(
+            (binding) => binding.slot !== slot,
+          );
+          if (field !== null) {
+            bindings.push({ slot, role: role as never, field });
+          }
+          return {
+            ...visual,
+            spec: { ...visual.spec, bindings },
+          };
+        }),
+      );
+    },
+    [selectedId],
+  );
+
+  React.useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+
+  return (
+    <div className="bg-background text-foreground flex h-screen flex-col">
+      <header className="border-border flex h-12 shrink-0 items-center gap-3 border-b px-3">
+        <div className="flex items-center gap-2">
+          <div className="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-md text-xs font-semibold">
+            OD
+          </div>
+          <span className="text-sm font-semibold">Open Data Visualizer</span>
+        </div>
+
+        <Separator orientation="vertical" className="h-5" />
+
+        <nav aria-label="Workspace" className="flex items-center gap-1">
+          {RAIL_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Button
+                key={item.id}
+                variant={rail === item.id ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={rail === item.id}
+                onClick={() => setRail(item.id)}
+              >
+                <Icon />
+                {item.label}
+              </Button>
+            );
+          })}
+        </nav>
+
+        <div className="flex-1" />
+
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setDark((value) => !value)}
+          aria-label={dark ? "Use the light theme" : "Use the dark theme"}
+        >
+          {dark ? <Sun /> : <Moon />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setPropertiesOpen((value) => !value)}
+          aria-pressed={propertiesOpen}
+          aria-label="Toggle the properties pane"
+        >
+          <PanelRight />
+        </Button>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {rail === "report" ? (
+          <aside className="border-border hidden w-64 shrink-0 overflow-hidden border-r md:block">
+            <div className="text-muted-foreground flex h-full flex-col p-4">
+              <p className="text-sm font-medium text-foreground">Report</p>
+              <p className="mt-1 text-xs">
+                Select a visual on the canvas to change its fields. The
+                bindings shown in the pane on the right are the whole
+                specification of what the visual reads.
+              </p>
+              <ul className="mt-4 flex flex-col gap-2 text-xs">
+                {visuals.map((visual) => (
+                  <li key={visual.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(visual.id)}
+                      aria-pressed={visual.id === selectedId}
+                      className={cn(
+                        "w-full truncate rounded-md px-2 py-1.5 text-left transition-colors",
+                        visual.id === selectedId
+                          ? "bg-accent text-accent-foreground"
+                          : "hover:bg-accent/60",
+                      )}
+                    >
+                      {visual.spec.title ?? visual.spec.type}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+        ) : (
+          <aside className="border-border w-64 shrink-0 overflow-hidden border-r">
+            {rail === "data" ? (
+              <DataPanel
+                fields={FIELDS}
+                tables={["Sales", "Products"]}
+                rowCounts={{ Sales: 1284, Products: 96 }}
+                onTableSelect={() => undefined}
+              />
+            ) : (
+              <ModelPanel relationships={RELATIONSHIPS} measures={MEASURES} />
+            )}
+          </aside>
+        )}
+
+        <main className="min-w-0 flex-1">
+          <ReportCanvas
+            visuals={visuals}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+        </main>
+
+        {propertiesOpen ? (
+          <aside className="border-border w-72 shrink-0 overflow-hidden border-l">
+            <PropertiesPane
+              spec={selected ? selected.spec : null}
+              fields={FIELDS}
+              onBindingChange={handleBindingChange}
+            />
+          </aside>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export type { CanvasVisual, VisualSpec, VisualState };

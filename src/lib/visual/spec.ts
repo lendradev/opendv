@@ -1,0 +1,63 @@
+// A visual specification.
+//
+// A visual is data, not a component instance. It names the kind of chart and
+// which fields fill which slots. The renderer reads the spec and produces
+// pixels; it never learns what the data means.
+//
+// This is the seam that lets the model, the report, and the canvas be
+// replaced independently.
+
+/** The role a binding plays inside a visual. */
+export type SlotRole =
+  | "axis"
+  | "axis2"
+  | "value"
+  | "series"
+  | "legend"
+  | "color"
+  | "size"
+  | "tooltip"
+  | "filter"
+  | "detail";
+
+export interface SlotBinding {
+  /** The slot name, e.g. "x", "y", "series". */
+  slot: string;
+  role: SlotRole;
+  /** A measure name, or a column name, optionally "Table.Column". */
+  field: string;
+}
+
+export interface VisualSpec {
+  /** The kind of visual, e.g. "bar", "line", "table". */
+  type: string;
+  bindings: SlotBinding[];
+  /** The title shown above the visual. */
+  title?: string;
+}
+
+/** A field the user can bind to a slot. */
+export interface FieldDescriptor {
+  /** The name as it appears in the model. */
+  name: string;
+  /** The table it lives in. */
+  table: string;
+  kind: "measure" | "column";
+  /** The type of the values. */
+  type: string;
+}
+
+/** The result of running a visual's plan. */
+export interface VisualData {
+  /** The group keys, in order. */
+  categories: string[];
+  /** One value list per series. */
+  series: { name: string; values: (number | null)[] }[];
+}
+
+/** The state a visual region can be in. */
+export type VisualState =
+  | { kind: "empty"; message: string }
+  | { kind: "loading"; message: string }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; data: VisualData };

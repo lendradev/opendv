@@ -1,0 +1,177 @@
+"use client";
+
+// The properties pane.
+//
+// This is where a field is bound to a slot. The bindings shown here are the
+// whole point of the project: a visual does not hold a query, it holds a set
+// of named bindings, and the resolver turns those into a query plan.
+
+import * as React from "react";
+
+import { cn } from "@/lib/utils";
+import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
+
+export interface PropertiesPaneProps {
+  spec: VisualSpec | null;
+  fields: FieldDescriptor[];
+  onBindingChange: (slot: string, role: string, field: string | null) => void;
+}
+
+/** The slots a visual of each kind offers, in the order they are shown. */
+const SLOTS_BY_TYPE: Record<string, { slot: string; role: string; label: string }[]> = {
+  bar: [
+    { slot: "x", role: "axis", label: "Axis" },
+    { slot: "y", role: "value", label: "Value" },
+    { slot: "series", role: "series", label: "Series" },
+    { slot: "tooltip", role: "tooltip", label: "Tooltip" },
+  ],
+  line: [
+    { slot: "x", role: "axis", label: "Axis" },
+    { slot: "y", role: "value", label: "Value" },
+    { slot: "series", role: "series", label: "Series" },
+    { slot: "tooltip", role: "tooltip", label: "Tooltip" },
+  ],
+  pie: [
+    { slot: "category", role: "axis", label: "Category" },
+    { slot: "value", role: "value", label: "Value" },
+    { slot: "legend", role: "legend", label: "Legend" },
+  ],
+  table: [
+    { slot: "column", role: "detail", label: "Columns" },
+    { slot: "value", role: "value", label: "Value" },
+  ],
+};
+
+export function PropertiesPane({
+  spec,
+  fields,
+  onBindingChange,
+}: PropertiesPaneProps) {
+  if (!spec) {
+    return (
+      <div
+        data-testid="visual-properties"
+        className="text-muted-foreground flex h-full items-center justify-center p-6 text-center text-xs"
+      >
+        Select a visual to change its fields.
+      </div>
+    );
+  }
+
+  const slots = SLOTS_BY_TYPE[spec.type] ?? [];
+
+  return (
+    <div data-testid="visual-properties" className="flex h-full flex-col">
+      <div className="border-border flex items-center justify-between border-b px-4 py-3">
+        <div>
+          <p className="text-sm font-medium">{spec.title ?? spec.type}</p>
+          <p className="text-muted-foreground text-xs capitalize">{spec.type} visual</p>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto p-4">
+        <p className="text-muted-foreground mb-3 text-xs">
+          Drag a field into a slot. The slot decides how the field is used: an
+          axis groups, a value aggregates.
+        </p>
+
+        <div className="flex flex-col gap-3">
+          {slots.map((slot) => {
+            const binding = spec.bindings.find((entry) => entry.slot === slot.slot);
+            return (
+              <SlotBinding
+                key={slot.slot}
+                slot={slot.slot}
+                role={slot.role}
+                label={slot.label}
+                field={binding?.field ?? null}
+                fields={fields}
+                onChange={onBindingChange}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SlotBindingProps {
+  slot: string;
+  role: string;
+  label: string;
+  field: string | null;
+  fields: FieldDescriptor[];
+  onChange: (slot: string, role: string, field: string | null) => void;
+}
+
+function SlotBinding({
+  slot,
+  role,
+  label,
+  field,
+  fields,
+  onChange,
+}: SlotBindingProps) {
+  const id = `slot-${slot}`;
+  const grouped = groupFields(fields);
+
+  return (
+    <div
+      data-testid="slot-binding"
+      data-slot={slot}
+      data-role={role}
+      className="border-border rounded-md border p-2"
+    >
+      <label
+        htmlFor={id}
+        className="text-muted-foreground mb-1 block text-xs font-medium"
+      >
+        {label}
+        <span className="ml-1 opacity-60">({role})</span>
+      </label>
+      <select
+        id={id}
+        value={field ?? ""}
+        onChange={(event) =>
+          onChange(slot, role, event.target.value === "" ? null : event.target.value)
+        }
+        className="border-input bg-background focus-visible:ring-ring h-8 w-full rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-none"
+      >
+        <option value="">Not bound</option>
+        {grouped.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.fields.map((entry) => (
+              <option key={entry.name} value={entry.name}>
+                {entry.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {field ? (
+        <p className="text-muted-foreground mt-1 truncate text-xs">
+          {describeField(field, fields)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function groupFields(fields: FieldDescriptor[]) {
+  const measures = fields.filter((field) => field.kind === "measure");
+  const columns = fields.filter((field) => field.kind === "column");
+  const groups: { label: string; fields: FieldDescriptor[] }[] = [];
+  if (measures.length > 0) groups.push({ label: "Measures", fields: measures });
+  if (columns.length > 0) groups.push({ label: "Columns", fields: columns });
+  return groups;
+}
+
+function describeField(
+  field: string,
+  fields: FieldDescriptor[],
+): string {
+  const found = fields.find((entry) => entry.name === field);
+  if (!found) return field;
+  return cn(found.table, "·", found.kind, "·", found.type);
+}
