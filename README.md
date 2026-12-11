@@ -1,11 +1,11 @@
 # Open Data Visualizer
 
 Open-source application for exploring and visualizing your own data. Open a
-file or point at a database, build a model, write measures, and compose
-interactive reports - an alternative in the spirit of Power BI Desktop.
+file, build a model, write measures, and compose reports - an alternative in
+the spirit of Power BI Desktop.
 
-**Status: early development.** The application is not usable yet. See
-[Status](#status) below.
+**Status: in development.** The application works, but it is not finished.
+See [Status](#status) below.
 
 ## Why
 
@@ -31,22 +31,25 @@ rather not use a hosted service.
 
 ## Features
 
-Planned, in rough order of delivery:
+What works today:
 
-- Open local files (CSV, Parquet, JSON, SQLite) and connect to databases
-- Data model with relationships and measures
-- A visual canvas with interactive charts
-- Filtering, slicers, and drill-down
-- Save and reopen projects
+- Open a CSV file, read it in the browser, and keep it on your own device
+- A data model with tables, relationships, and measures written in OpenDV's
+  own formula language
+- A canvas of bar, line, pie, and table visuals, bound to named slots by
+  dragging a field onto a slot
+- Undo and redo, and a report that is still there when the tab is reopened
+- Installs as an app and keeps working with no network at all
 
-The feature set is still being defined. See [Status](#status).
+Still to come: more file formats and database connections, filtering and
+slicers, drill-down, time intelligence, and projects on disk.
 
 ## Install
 
 Not released yet. When a build is published, this section will cover the
 packages and the steps for each platform.
 
-Running from source will look roughly like this:
+Running from source:
 
 ```bash
 git clone https://github.com/lendradev/opendv.git
@@ -55,26 +58,34 @@ npm install
 npm run dev
 ```
 
-The application is then reachable on the local development server.
+The application is then reachable on the local development server. To build
+the static export the way a deployment serves it:
+
+```bash
+npm run build
+npm start
+```
+
+See [install.md](docs/install.md) for the full guide.
 
 ## Usage
 
-Not released yet. This section will cover opening a data source, building a
-model, and composing a report.
+[usage.md](docs/usage.md) covers opening a file, building a model, placing
+visuals, and taking a change back.
 
 ## Status
 
 | Area | Status |
 |---|---|
-| Application shape | decided: browser-based, installable, offline-capable, any OS |
-| Core architecture | decided |
-| Data engine | in progress |
-| Formula language | in progress |
-| Implementation | not started |
+| Application shape | done: browser-based, installable, offline-capable, any OS |
+| Core architecture | done |
+| Data engine | working: CSV in, grouped and aggregated out |
+| Formula language | working: measures compile to SQL |
+| Canvas | working: bar, line, pie, table |
+| Connections, filtering, drill-down | not started |
 
-The project is at the planning and architecture stage. Design documents are
-kept outside the repository while the design is still moving; user-facing
-documentation lands here as the implementation does.
+The application is usable for exploring a CSV file. It is not finished, and
+it is not released.
 
 ## Contributing
 
