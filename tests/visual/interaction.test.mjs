@@ -911,3 +911,58 @@ test('e2e: a report is named after the file it was made from', async (t) => {
   assert.equal(outcome.named, 'sample', 'the report should be named after the file');
   assert.equal(outcome.after, 'sample', 'the name should survive a reload');
 });
+
+test('e2e: a JSON file opens like a CSV file does', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const opened = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var json = JSON.stringify([
+            { Region: 'North', Amount: 48200 },
+            { Region: 'South', Amount: 31500 },
+            { Region: 'East', Amount: 12400 },
+          ]);
+          var file = new File([json], 'sample.json', { type: 'application/json' });
+          var transfer = new DataTransfer();
+          transfer.items.add(file);
+          var input = document.querySelector('input[type="file"]');
+          if (!input) return 'no-input';
+          input.files = transfer.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'opened';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    if (!opened.success || opened.data?.result !== 'opened') return { skipped: true };
+    await openReportRail(browser);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const cards = await browser.runJson(
+      ['get', 'count', '[data-testid="visual-card"]'],
+      { allowFailure: true },
+    );
+    const fields = await browser.runJson(
+      ['get', 'count', '[data-testid="field-item"]'],
+      { allowFailure: true },
+    );
+    const chart = await browser.runJson(
+      ['get', 'count', '[data-testid^="chart-"]'],
+      { allowFailure: true },
+    );
+    return {
+      cards: cards.data?.count ?? 0,
+      fields: fields.data?.count ?? 0,
+      charts: chart.data?.count ?? 0,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.ok(outcome.cards > 0, 'the JSON file should have produced a visual');
+  assert.ok(outcome.fields >= 2, 'the columns of the JSON file should be listed');
+  assert.ok(outcome.charts > 0, 'the visual should be drawn');
+});

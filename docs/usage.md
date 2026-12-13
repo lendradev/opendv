@@ -39,7 +39,12 @@ and rearranging the canvas touches neither.
 ## Opening a file
 
 1. Choose **Data** in the toolbar.
-2. Choose **Open a CSV file** and pick a file from your device.
+2. Choose **Open a data file** and pick a file from your device.
+
+A CSV file, or a JSON file that holds an array of objects with the same
+keys, is read as a table. A JSON file that is not of that shape is refused
+with a message that says so, rather than being turned into something that
+looks like a table.
 
 The file is read in the browser tab. It is never sent anywhere.
 

@@ -109,7 +109,10 @@ test('a report that lost its file is not the report it was', () => {
   // not its data describes tables the engine no longer holds, so the two
   // are different reports.
   const left = stateWith('Amount');
-  const right = { ...stateWith('Amount'), sources: { sales: 'Region,Amount' } };
+  const right = {
+    ...stateWith('Amount'),
+    sources: { sales: { kind: 'csv' as const, text: 'Region,Amount' } },
+  };
   assert.equal(sameState(left, right), false);
 });
 

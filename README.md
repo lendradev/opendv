@@ -33,16 +33,20 @@ rather not use a hosted service.
 
 What works today:
 
-- Open a CSV file, read it in the browser, and keep it on your own device
+- Open a CSV or JSON file, read it in the browser, and keep it on your own device
 - A data model with tables, relationships, and measures written in OpenDV's
   own formula language
 - A canvas of bar, line, pie, and table visuals, bound to named slots by
   dragging a field onto a slot
+- A canvas you can arrange: move a visual, resize it, and place it where
+  you want it
+- Filters that narrow every visual on the canvas at once
 - Undo and redo, and a report that is still there when the tab is reopened
+- More than one report, kept side by side
 - Installs as an app and keeps working with no network at all
 
-Still to come: more file formats and database connections, filtering and
-slicers, drill-down, time intelligence, and projects on disk.
+Still to come: more file formats and database connections, drill-down,
+time intelligence, and projects on disk.
 
 ## Install
 
@@ -79,12 +83,12 @@ visuals, and taking a change back.
 |---|---|
 | Application shape | done: browser-based, installable, offline-capable, any OS |
 | Core architecture | done |
-| Data engine | working: CSV in, grouped and aggregated out |
+| Data engine | working: CSV and JSON in, grouped and aggregated out |
 | Formula language | working: measures compile to SQL |
 | Canvas | working: bar, line, pie, table |
-| Connections, filtering, drill-down | not started |
+| Connections, drill-down, time intelligence | not started |
 
-The application is usable for exploring a CSV file. It is not finished, and
+The application is usable for exploring a data file. It is not finished, and
 it is not released.
 
 ## Contributing

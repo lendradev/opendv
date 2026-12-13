@@ -15,13 +15,17 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { engineOnce, type EngineHandle, type EngineRow } from "@/lib/engine/client";
 import type { ColumnType } from "@/src/engine/model";
+import type { SourceKind } from "@/lib/report/storage";
+import { jsonToCsv } from "@/lib/report/json-table";
 
 export interface LoadedTable {
   name: string;
   rowCount: number;
   columns: { name: string; type: ColumnType }[];
-  /** The text of the file, so that it can be read again after a reload. */
-  text: string;
+  /** The shape of the file, so that it can be read again after a reload. */
+  kind: SourceKind;
+  /** The text of the file. */
+  text?: string;
 }
 
 export interface DataSourceProps {
@@ -50,14 +54,40 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
 
         const loaded: LoadedTable[] = [];
         for (const file of files) {
-          const text = await file.text();
+          const kind = fileKind(file.name);
           const name = tableName(file.name.replace(/\.[^.]+$/, ""));
+          if (kind === "json") {
+            // The engine would read a JSON file through an extension that
+            // is fetched from another host, and this application makes no
+            // connection to any host but its own. The file is turned into
+            // CSV here instead.
+            const text = await file.text();
+            const table = jsonToCsv(text);
+            if (!table) {
+              throw new Error(
+                `The file "${file.name}" is not a table. A JSON file has to hold an array of objects that all have the same keys.`,
+              );
+            }
+            const csv = table.lines.join("\n");
+            await handle.loadCsv(name, csv);
+            const rows = await handle.rows(name);
+            loaded.push({
+              name,
+              rowCount: rows.length,
+              columns: inferColumns(rows),
+              kind,
+              text: csv,
+            });
+            continue;
+          }
+          const text = await file.text();
           await handle.loadCsv(name, text);
           const rows = await handle.rows(name);
           loaded.push({
             name,
             rowCount: rows.length,
             columns: inferColumns(rows),
+            kind,
             text,
           });
         }
@@ -81,7 +111,7 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
         ref={input}
         type="file"
         multiple
-        accept=".csv,text/csv"
+        accept=".csv,.json,.ndjson,.jsonl,text/csv,application/json"
         className="sr-only"
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
@@ -96,13 +126,31 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
         onClick={() => input.current?.click()}
       >
         {busy ? <Loader2 className="animate-spin" /> : <FileUp />}
-        {busy ? "Reading the file" : "Open a CSV file"}
+        {busy ? "Reading the file" : "Open a data file"}
       </Button>
       <p className="text-muted-foreground mt-2 text-xs">
-        The file is read in this browser tab and never leaves the device.
+        CSV and JSON files are read in this browser tab and never leave the
+        device.
       </p>
     </div>
   );
+}
+
+/**
+ * Works out what shape a file is from its name.
+ *
+ * A JSON file is turned into CSV before the engine sees it, because the
+ * engine reads a JSON file through an extension that is fetched from
+ * another host, and this application makes no connection to any host but
+ * its own. A file the application does not know is read as a CSV, because
+ * that is the one shape every reader can read.
+ */
+export function fileKind(fileName: string): SourceKind {
+  const extension = fileName.toLowerCase().split(".").pop() ?? "";
+  if (extension === "json" || extension === "ndjson" || extension === "jsonl") {
+    return "json";
+  }
+  return "csv";
 }
 
 /**

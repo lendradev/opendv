@@ -24,7 +24,13 @@ export interface EngineRow {
 export interface EngineHandle {
   /** Runs a plan and returns the rows. */
   query(plan: QueryPlan): Promise<EngineRow[]>;
-  /** Registers a table from a CSV file. */
+  /**
+   * Registers a table from a CSV file.
+   *
+   * The engine reads the file itself. The engine's own CSV reader knows
+   * about quoted fields, embedded newlines and column types; a parser
+   * written here would know less.
+   */
   loadCsv(name: string, text: string): Promise<void>;
   /** Reads the rows of a table. */
   rows(table: string): Promise<EngineRow[]>;
@@ -127,19 +133,18 @@ export async function startEngine(): Promise<EngineHandle> {
       }
     },
     async loadCsv(name, text) {
-      // The engine reads the file itself. The engine's own CSV reader knows
-      // about quoted fields, embedded newlines and column types; a parser
-      // written here would know less.
-      //
       // The file is registered under a name of its own, because a table and
       // a registered file cannot share one: creating the table would
       // replace the file it reads from.
       const file = `${name}.csv`;
-      const bytes = new TextEncoder().encode(text);
-      await db.registerFileBuffer(file, bytes);
+      await db.registerFileBuffer(file, new TextEncoder().encode(text));
+      // The name of the file is written into the statement, so it is
+      // quoted the way a name in a statement is quoted. A value that
+      // holds a quote cannot change the statement.
+      const path = file.replace(/'/g, "''");
       await connection.query(
         `CREATE OR REPLACE TABLE ${quoteTable(name)} AS ` +
-          `SELECT * FROM read_csv_auto('${file.replace(/'/g, "''")}', header = true)`,
+          `SELECT * FROM read_csv_auto('${path}', header = true)`,
       );
     },
     async rows(name) {

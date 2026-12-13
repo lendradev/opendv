@@ -10,6 +10,7 @@
 import type { Model } from "@/src/engine/model";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
 import type { ReportFilter } from "@/lib/report/filters";
+import type { StoredSource } from "@/lib/report/storage";
 
 /** The part of a report that can be changed. */
 export interface ReportState {
@@ -32,7 +33,7 @@ export interface ReportState {
    * not its file describes tables the engine no longer holds, and the
    * visuals stop working.
    */
-  sources: Record<string, string>;
+  sources: Record<string, StoredSource>;
 }
 
 /** How many steps are kept. */
@@ -131,8 +132,8 @@ export function sameState(left: ReportState, right: ReportState): boolean {
 }
 
 function sameSources(
-  left: Record<string, string>,
-  right: Record<string, string>,
+  left: Record<string, StoredSource>,
+  right: Record<string, StoredSource>,
 ): boolean {
   const leftNames = Object.keys(left).sort();
   const rightNames = Object.keys(right).sort();
@@ -140,9 +141,21 @@ function sameSources(
     leftNames.length === rightNames.length &&
     leftNames.every((name, index) => {
       const other = rightNames[index];
-      return name === other && left[name] === right[other];
+      return name === other && sameSource(left[name], right[other]);
     })
   );
+}
+
+/**
+ * Whether two copies of a file are the same file.
+ *
+ * A file is compared by its shape and by its text. A file that was read
+ * from a JSON file holds the CSV it was turned into, so the two are the
+ * same file when they hold the same rows.
+ */
+function sameSource(left: StoredSource, right: StoredSource): boolean {
+  if (left.kind !== right.kind) return false;
+  return left.text === right.text;
 }
 
 function sameFilters(left: ReportFilter[], right: ReportFilter[]): boolean {

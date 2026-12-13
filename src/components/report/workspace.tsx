@@ -26,13 +26,13 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { DataSource, type LoadedTable } from "@/components/report/data-source";
 import { useInstall } from "@/components/pwa/use-install";
-import { engineOnce } from "@/lib/engine/client";
+import { engineOnce, type EngineHandle } from "@/lib/engine/client";
 import { resolveQueryPlan } from "@/src/engine/resolver";
 import type { Model } from "@/src/engine/model";
 import { validateProject } from "@/src/engine/model";
 import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
-import type { StoredReport } from "@/lib/report/storage";
+import type { StoredReport, StoredSource } from "@/lib/report/storage";
 import {
   EMPTY_LIBRARY,
   defaultReportName,
@@ -160,6 +160,43 @@ function nextFreeSpot(visuals: CanvasVisual[]): { column: number; row: number } 
 }
 
 /**
+ * Reads a stored file back into the engine.
+ *
+ * A file that was written down before the shape of a file was kept with it
+ * holds the text of the file itself.
+ */
+async function loadSource(
+  handle: EngineHandle,
+  name: string,
+  source: StoredSource | string,
+): Promise<void> {
+  // A report written down before the shape of a file was kept with it
+  // holds the text of the file itself.
+  if (typeof source === "string") {
+    await handle.loadCsv(name, source);
+    return;
+  }
+  await handle.loadCsv(name, source.text ?? "");
+}
+
+/**
+ * The files of a report, in the shape the state holds them.
+ *
+ * A report written down before the shape of a file was kept with it holds
+ * the text of the file itself.
+ */
+function sourcesOf(
+  sources: Record<string, StoredSource | string>,
+): Record<string, StoredSource> {
+  const result: Record<string, StoredSource> = {};
+  for (const [name, source] of Object.entries(sources)) {
+    result[name] =
+      typeof source === "string" ? { kind: "csv", text: source } : source;
+  }
+  return result;
+}
+
+/**
  * Puts a report on the screen.
  *
  * The files are read back into the engine first, because a report that
@@ -171,7 +208,7 @@ async function openReport(
   isCancelled: () => boolean,
   setters: {
     setModel: (model: Model | null) => void;
-    setSources: (sources: Record<string, string>) => void;
+    setSources: (sources: Record<string, StoredSource>) => void;
     setFilters: (filters: ReportFilter[]) => void;
     setVisuals: (visuals: CanvasVisual[]) => void;
     setSelectedId: (id: string | null) => void;
@@ -182,8 +219,8 @@ async function openReport(
 ): Promise<void> {
   try {
     const handle = await engineOnce();
-    for (const [name, text] of Object.entries(report.sources)) {
-      await handle.loadCsv(name, text);
+    for (const [name, source] of Object.entries(report.sources)) {
+      await loadSource(handle, name, source);
     }
   } catch {
     // Without the engine the report cannot be shown, but the model and the
@@ -191,7 +228,7 @@ async function openReport(
   }
   if (isCancelled()) return;
   setters.setModel(report.model);
-  setters.setSources(report.sources);
+  setters.setSources(sourcesOf(report.sources));
   setters.setFilters(report.filters ?? []);
   setters.setFileName(
     report.sources && Object.keys(report.sources).length > 0
@@ -251,7 +288,7 @@ export function Workspace() {
   const [rowCounts, setRowCounts] = useState<Record<string, number>>({});
   const [pendingField, setPendingField] = useState<string | null>(null);
   /** The text of each file that was opened, by table name. */
-  const [sources, setSources] = useState<Record<string, string>>({});
+  const [sources, setSources] = useState<Record<string, StoredSource>>({});
   /**
    * The name of the file the report was made from.
    *
@@ -399,8 +436,8 @@ export function Workspace() {
     void (async () => {
       try {
         const handle = await engineOnce();
-        for (const [name, text] of Object.entries(state.sources)) {
-          await handle.loadCsv(name, text);
+        for (const [name, source] of Object.entries(state.sources)) {
+          await loadSource(handle, name, source);
         }
       } catch {
         // Without the engine the report cannot be run, but the model and the
@@ -551,7 +588,12 @@ export function Workspace() {
         // read cannot be read again once the page is closed.
         setSources((current) => ({
           ...current,
-          ...Object.fromEntries(tables.map((table) => [table.name, table.text])),
+          ...Object.fromEntries(
+            tables.map((table) => [
+              table.name,
+              { kind: table.kind, text: table.text ?? "" },
+            ]),
+          ),
         }));
         // The report is named after the file it was made from. The name is
         // remembered with the report, so that a report that is written
