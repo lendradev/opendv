@@ -87,6 +87,21 @@ If you would rather run it on your own machine or server than use a hosted
 service, the application can be built for static hosting and served from any
 web server, or packaged as a container image.
 
+The application sends the files you open nowhere, and it makes no
+connection to any host but its own. That is stated by a content security
+policy, which the page carries with it so that it holds however the export
+is served. The page cannot say anything about how it is framed, so if you
+serve it yourself you can add that yourself as well:
+
+| Server | What to add |
+|---|---|
+| nginx | `add_header Content-Security-Policy "<the policy>" always;` |
+| Apache | `Header always set Content-Security-Policy "<the policy>"` |
+| Caddy | `header Content-Security-Policy "<the policy>"` |
+
+The policy the project uses is in `src/lib/security/policy.txt` in the
+repository, and the header the container sends is the whole of it.
+
 ## Supported platforms
 
 The application runs in a browser, so it works on every operating system

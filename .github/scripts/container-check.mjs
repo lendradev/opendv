@@ -18,6 +18,11 @@
 //
 // Run: node .github/scripts/container-check.mjs
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const IMAGE = "opendv:ci-check";
 const CONTAINER = "opendv-ci-check";
@@ -83,6 +88,7 @@ async function main() {
         process.stderr.write(`The container does not send the ${header} header.\n`);
       }
     }
+    await checkPolicy(page);
   } finally {
     run("docker", ["rm", "-f", CONTAINER]);
   }
@@ -94,6 +100,38 @@ async function main() {
   process.stdout.write(
     `Container check passed: ${EXPECTED.length} file types and ${HEADERS.length} headers.\n`,
   );
+}
+
+/**
+ * Checks that the policy is the one the project wrote down.
+ *
+ * The policy is stated in three places: in the page, in the development
+ * server and in the container. They have to be the same policy, because a
+ * policy that has drifted is a policy nobody can rely on - and a page that
+ * carries no policy at all is what a self-hoster gets when their server
+ * knows nothing about headers.
+ */
+async function checkPolicy(page) {
+  const policy = readFileSync(
+    join(PROJECT_ROOT, "src", "lib", "security", "policy.txt"),
+    "utf8",
+  ).trim();
+  const header = page.headers.get("content-security-policy") ?? "";
+  if (header.trim() !== policy) {
+    failures += 1;
+    process.stderr.write(
+      `The container sends a content security policy that is not the one the project wrote down.\n  sent: ${header.trim()}\n  written: ${policy}\n`,
+    );
+  }
+  // The page carries the policy too, so that a deployment that serves the
+  // export from a server without headers still has one.
+  const html = await page.text();
+  if (!html.includes('http-equiv="Content-Security-Policy"')) {
+    failures += 1;
+    process.stderr.write(
+      "The page carries no content security policy of its own.\n",
+    );
+  }
 }
 
 /** Waits for the container to answer, for as long as it takes to start. */

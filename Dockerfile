@@ -95,7 +95,12 @@ server {
     # bootstrap scripts, so script-src needs 'unsafe-inline' unless the app
     # moves to a nonce-based policy, which a static export cannot supply
     # because there is no request to generate a per-request nonce.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    #
+    # The policy is written down once, in src/lib/security/policy.txt, and
+    # put in here where the placeholder is. The page carries the same
+    # policy, and a policy that has drifted between the two is a policy
+    # nobody can rely on.
+    add_header Content-Security-Policy "__OPENDV_CSP__" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;
 
@@ -107,6 +112,17 @@ server {
 }
 CONF
 NGINX
+# The policy is put in where the placeholder is. The policy holds no
+# character that sed reads as a delimiter, so the pipe is safe here, and the
+# placeholder is checked afterwards so that a policy that was not put in
+# fails the build rather than serving a page with no policy at all.
+COPY src/lib/security/policy.txt /etc/opendv/policy.txt
+RUN CSP="$(cat /etc/opendv/policy.txt)" && \
+    sed -i "s|__OPENDV_CSP__|$CSP|" /etc/nginx/conf.d/default.conf && \
+    if grep -q "__OPENDV_CSP__" /etc/nginx/conf.d/default.conf; then \
+      echo "The content security policy was not put in." >&2; \
+      exit 1; \
+    fi
 
 EXPOSE 8080
 

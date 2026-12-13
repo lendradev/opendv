@@ -15,7 +15,9 @@
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(process.argv[2] ?? 'out');
 const port = Number(process.env.PORT ?? 3000);
@@ -48,19 +50,13 @@ const CONTENT_TYPES = {
 // inline bootstrap scripts, so 'unsafe-inline' is required for script-src
 // unless the app moves to a nonce-based policy, which a static export cannot
 // supply because there is no request to generate a per-request nonce.
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self'",
-  "worker-src 'self' blob:",
-  "connect-src 'self' blob: data:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
+//
+// The policy itself is written down once, in src/lib/security/policy.txt,
+// because the page carries it too and the two have to say the same thing.
+const CSP = readFileSync(
+  path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'src', 'lib', 'security', 'policy.txt'),
+  'utf8',
+).trim();
 
 function resolveFile(urlPath) {
   // Strip the query string and the hash, then refuse any path that tries to

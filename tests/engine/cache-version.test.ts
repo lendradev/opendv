@@ -43,7 +43,7 @@ async function makeExport() {
 }
 
 /** Stamps an export and answers the version it wrote. */
-async function stamp(root) {
+async function stamp(root: string): Promise<string> {
   const { stdout } = await run('node', ['scripts/stamp-cache-version.mjs'], {
     cwd: root,
   });

@@ -71,6 +71,17 @@ jobs:
         run: node .github/scripts/licence-guard.mjs out
 
       # ---------------------------------------------------------------------
+      # POLICY GUARD
+      # The application is a static export, and a self-hoster may serve it
+      # from a server that knows nothing about headers. The page therefore
+      # carries a content security policy of its own. The guard checks the
+      # built artefact, because a page that lost its policy on the way out
+      # runs with no policy at all and nothing else notices.
+      # ---------------------------------------------------------------------
+      - name: Policy guard - the page carries the content security policy
+        run: node .github/scripts/policy-guard.mjs out
+
+      # ---------------------------------------------------------------------
       # THIRD-PARTY NOTICE GUARD
       # The export ships software written by other people. The type faces
       # are under the SIL Open Font License and the chart engine under the
