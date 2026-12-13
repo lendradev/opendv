@@ -1,0 +1,42 @@
+# What the build does not need.
+#
+# Without this file, the whole working tree is sent to the build, and
+# "COPY . ." writes the host's node_modules over the tree that "npm ci"
+# just produced. The image would then hold whatever was on the
+# developer's disk rather than what the lockfile says, and the guarantee
+# the Dockerfile claims would be false.
+
+# Dependencies are installed from the lockfile inside the image.
+node_modules
+
+# The build output of a previous run.
+.next
+out
+
+# The repository history is not part of the application.
+.git
+.gitignore
+
+# Local configuration and the memory store.
+.env
+.env.*
+!.env.example
+.env.local
+.aimem
+
+# The visual regression baselines are machine-specific and are not
+# committed.
+visual-regression
+
+# Scratch space and caches.
+.tmp
+cache
+
+# Editor and operating system leftovers.
+.DS_Store
+*.log
+.idea
+.vscode
+
+# The agent notes for this machine.
+CLAUDE.local.md
