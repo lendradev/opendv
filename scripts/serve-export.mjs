@@ -65,7 +65,17 @@ const CSP = [
 function resolveFile(urlPath) {
   // Strip the query string and the hash, then refuse any path that tries to
   // escape the export directory.
-  const clean = decodeURIComponent(urlPath.split('?')[0].split('#')[0]);
+  //
+  // A path that cannot be decoded is refused rather than decoded: the
+  // decoding throws on a malformed escape such as "%zz", and a throw here
+  // would end the process, so a single stray request would take the server
+  // down with it.
+  let clean;
+  try {
+    clean = decodeURIComponent(urlPath.split('?')[0].split('#')[0]);
+  } catch {
+    return null;
+  }
   if (clean.includes('\0')) return null;
 
   const candidate = path.join(root, clean);
