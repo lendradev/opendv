@@ -67,7 +67,6 @@ fill which slots.
 | Axis | Groups the rows. One group per bar, point, or slice. |
 | Value | Aggregates the rows. Each group gets one number. |
 | Series | Splits the rows into several lines, bars, or slices. |
-| Tooltip | Adds fields to the tooltip without changing the shape. |
 
 The slot decides how a field is used, not the other way around. The same
 visual works against any data because it binds to slots rather than to
@@ -161,6 +160,71 @@ relationship is set to allow it.
 A measure is a named formula, evaluated against the rows that survive the
 current filters. Measures are computed when a query runs, not when the file
 is read, so a measure always reflects the filters that are in effect.
+
+## Writing a measure
+
+Open the **Model** panel, choose **New measure**, and give the measure a
+name and a formula. A measure that cannot be read is refused with a message
+that says why, before it is added.
+
+The formula language is OpenDV's own. It is small, and it is not a dialect
+of anything else.
+
+**Aggregating over rows**
+
+| Function | Answers |
+|---|---|
+| `SUM(column)` | the total |
+| `AVG(column)` | the average |
+| `MIN(column)` | the smallest |
+| `MAX(column)` | the largest |
+| `COUNT(column)` | how many rows hold a value |
+| `COUNTROWS()` | how many rows there are |
+| `DISTINCTCOUNT(column)` | how many different values there are |
+
+**Arithmetic**
+
+`+`, `-`, `*`, `/` and `%` work as they do in ordinary arithmetic.
+`&` joins two pieces of text. A parenthesised group is evaluated first.
+
+```
+SUM(Amount) * 0.2
+```
+
+**Comparing**
+
+`=`, `!=`, `<`, `<=`, `>`, `>=` compare two values and answer true or
+false.
+
+```
+Amount > 1000
+```
+
+**Choosing**
+
+| Function | Answers |
+|---|---|
+| `IF(condition, then, otherwise)` | one value or the other |
+| `AND(a, b)` | true when both are true |
+| `OR(a, b)` | true when either is true |
+| `NOT(a)` | true when `a` is false |
+
+**Dates and durations**
+
+| Function | Answers |
+|---|---|
+| `DATE(year, month, day)` | a date |
+| `DURATION(days, hours, minutes)` | a length of time |
+| `BLANK` | the value of a row that has none |
+
+**Values**
+
+`TRUE` and `FALSE` are the two logical values. `NOT` turns one into the
+other.
+
+A measure names its columns by their bare name when the model holds one
+column of that name. When two tables hold a column of the same name, the
+formula has to say which one: `Amount` is not enough, `Sales.Amount` is.
 
 ## Your data
 
