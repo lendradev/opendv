@@ -61,6 +61,17 @@ jobs:
         run: node .github/scripts/licence-guard.mjs out
 
       # ---------------------------------------------------------------------
+      # THIRD-PARTY NOTICE GUARD
+      # The export ships software written by other people. The type faces
+      # are under the SIL Open Font License and the chart engine under the
+      # Apache License, and both ask that the notice travels with the
+      # software. A deployment without them breaks the terms it was given,
+      # so the notices are copied into the export and checked here.
+      # ---------------------------------------------------------------------
+      - name: Third-party notice guard - the licences travel with the export
+        run: node .github/scripts/third-party-notice-guard.mjs out
+
+      # ---------------------------------------------------------------------
       # CONTAINER CHECK
       # The container serves the export through nginx, and nginx has its own
       # rules about file types. Two files matter:

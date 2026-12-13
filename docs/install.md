@@ -45,6 +45,11 @@ npm start
 `npm run build` writes the export to `out/`. `npm start` serves it on
 `http://127.0.0.1:3000`; set `PORT` to serve it elsewhere.
 
+The export carries the licence notices of the software it ships, in
+`out/licences/`. Keep that directory when you deploy it: the type faces
+are under the SIL Open Font License and the chart engine under the Apache
+License, and both ask that the notice travels with the software.
+
 ## Run it as a container
 
 The repository carries a Dockerfile that builds the export and serves it

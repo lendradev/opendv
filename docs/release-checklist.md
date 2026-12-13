@@ -50,6 +50,9 @@ blocker, not a note.
 - [ ] Nothing copyleft is distributed.
 - [ ] The font is bundled from the OFL package and its licence notice is
       distributed with it.
+- [ ] The third-party notices are in the export, in `licences/`, and the
+      index names every notice beside it. The build fails if any are
+      missing.
 - [ ] The compiled CSS contains no reference to Segoe UI, Consolas, or
       Bahnschrift. The build fails if any of them appear.
 - [ ] No Office or Fabric icon pack was fetched into the bundle.

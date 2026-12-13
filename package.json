@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/bundle-engine.mjs && node scripts/copy-engine-assets.mjs && node scripts/stamp-cache-version.mjs && node scripts/enforce-font-policy.mjs out",
+    "build": "next build && node scripts/bundle-engine.mjs && node scripts/copy-engine-assets.mjs && node scripts/copy-licence-notices.mjs out && node scripts/stamp-cache-version.mjs && node scripts/enforce-font-policy.mjs out",
     "start": "node scripts/serve-export.mjs out",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/generate-icons.mjs",
