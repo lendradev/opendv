@@ -42,13 +42,14 @@ import {
   type ReportLibrary,
 } from "@/lib/report/library";
 import { History, type ReportState } from "@/lib/report/history";
+import { bindingsWithout, reconcileModel } from "@/lib/report/canvas";
 import {
   toFilterContext,
   type ReportFilter,
 } from "@/lib/report/filters";
 import { Slicer } from "@/components/report/slicer";
 import { DataPanel } from "@/components/report/data-panel";
-import { FieldList, qualifiedName } from "@/components/report/field-list";
+import { FieldList } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
 import { ReportSwitcher } from "@/components/report/report-switcher";
 import { PropertiesPane } from "@/components/report/properties";
@@ -61,6 +62,7 @@ import type {
   VisualSpec,
   VisualState,
 } from "@/lib/visual/spec";
+import { qualifiedName } from "@/lib/visual/spec";
 
 type Rail = "data" | "model" | "report";
 
@@ -73,9 +75,6 @@ const RAIL_ITEMS: { id: Rail; label: string; icon: React.ComponentType<{ classNa
 const FIELDS: FieldDescriptor[] = [];
 const RELATIONSHIPS: RelationshipSummary[] = [];
 const MEASURES: { name: string; expression: string }[] = [];
-
-/** The number of columns on the canvas grid. */
-const GRID_COLUMNS = 6;
 
 /**
  * The title a new visual gets.
@@ -136,28 +135,26 @@ function explainError(caught: unknown): string {
 }
 
 /**
- * Finds a place on the grid where a visual does not cover another one.
+ * Puts the model back in step with the files that were read.
  *
- * The canvas is a grid, and a visual that lands on top of another one
- * hides it. The first free place is used, so the canvas fills up in the
- * order the visuals were added.
+ * The engine holds one table per name, and a file that is read under a name
+ * the engine already holds replaces it. The model has to say the same
+ * thing, or the model describes columns the engine no longer has: every
+ * visual bound to one of them fails with a query error the reader cannot
+ * act on.
+ *
+ * A table that is read again under its own name is therefore described by
+ * the columns of the file that was read, and the relationships and the
+ * measures that mention the columns that are gone are dropped with it.
  */
-function nextFreeSpot(visuals: CanvasVisual[]): { column: number; row: number } {
-  const taken = new Set<string>();
-  for (const visual of visuals) {
-    for (let column = visual.column; column < visual.column + visual.width; column += 1) {
-      for (let row = visual.row; row < visual.row + visual.height; row += 1) {
-        taken.add(`${column}:${row}`);
-      }
-    }
-  }
-  for (let row = 1; row < 100; row += 1) {
-    for (let column = 1; column <= GRID_COLUMNS; column += 1) {
-      if (!taken.has(`${column}:${row}`)) return { column, row };
-    }
-  }
-  return { column: 1, row: 1 };
-}
+/**
+ * Finds the bindings that point at a field the model no longer holds.
+ *
+ * A visual bound to a column that has gone reads nothing, and the engine
+ * says so in its own words. The binding is let go here instead, so that the
+ * visual shows an empty frame the reader can fill again rather than a
+ * query error.
+ */
 
 /**
  * Reads a stored file back into the engine.
@@ -570,19 +567,12 @@ export function Workspace() {
         }
 
         const isFirstLoad = model === null;
-        setModel((current) => {
-          const existing = current?.tables ?? [];
-          const names = new Set(existing.map((table) => table.name));
-          const added = loaded.filter((table) => !names.has(table.name));
-          return {
-            tables: [...existing, ...added],
-            // The relationships and the measures are kept, because they were
-            // written about the tables that are already there.
-            relationships: current?.relationships ?? [],
-            measures: current?.measures ?? [],
-            calculatedColumns: current?.calculatedColumns ?? [],
-          };
-        });
+        // The model is brought back in step with the files that were just
+        // read. A file that is read under a name the engine already holds
+        // replaces the table of that name, so the model has to describe the
+        // columns of the file that was read rather than the columns of the
+        // file that was read before.
+        setModel((current) => reconcileModel(current, loaded));
         setRowCounts((current) => ({ ...current, ...counts }));
         // The text of the files is kept, because a file the browser has
         // read cannot be read again once the page is closed.
@@ -607,17 +597,29 @@ export function Workspace() {
             type: column.type,
           })),
         );
-        setFields((current) =>
-          isFirstLoad
-            ? // The example fields describe a table that is not there, so
-              // the first file replaces them.
-              loadedFields
-            : [
-                ...current.filter(
-                  (field) => !tables.some((table) => table.name === field.table),
-                ),
-                ...loadedFields,
-              ],
+        // The fields of the report after this file was read. A file that is
+        // read under a name the engine already holds replaces the table of
+        // that name, so the fields of that table are the new ones.
+        const nextFields = isFirstLoad
+          ? // The example fields describe a table that is not there, so
+            // the first file replaces them.
+            loadedFields
+          : [
+              ...fields.filter(
+                (field) => !tables.some((table) => table.name === field.table),
+              ),
+              ...loadedFields,
+            ];
+        setFields(nextFields);
+        // A visual bound to a column the new file does not have reads
+        // nothing. The binding is let go, so the visual shows an empty
+        // frame the reader can fill again, rather than a query error.
+        setVisuals((current) =>
+          current.map((visual) => {
+            const bindings = bindingsWithout(visual.spec, nextFields);
+            if (bindings.length === visual.spec.bindings.length) return visual;
+            return { ...visual, spec: { ...visual.spec, bindings } };
+          }),
         );
         setError(null);
 
@@ -669,7 +671,7 @@ export function Workspace() {
         );
       }
     },
-    [model],
+    [fields, model],
   );
 
   /**
@@ -931,7 +933,7 @@ export function Workspace() {
         }
 
         // The visual goes into the first place on the grid that is free.
-        const position = nextFreeSpot(current);
+        const position = { column: 1, row: 1 };
         const added: CanvasVisual = {
           id: `visual-${type}-${Date.now()}`,
           spec: {
