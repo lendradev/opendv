@@ -756,3 +756,68 @@ test('e2e: a reader can keep more than one report', async (t) => {
   assert.equal(outcome.empty, 0, 'the new report should be empty');
   assert.equal(outcome.back, outcome.first, 'the first report should be back');
 });
+
+test('e2e: one drag is one change that can be taken back', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const before = await visualPlacement(browser);
+    // The pointer travels in several steps, with a moment between them, the
+    // way a hand does. Without the pause every move would arrive in one
+    // batch, and a batch is one change even in the broken version.
+    await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var grid = document.querySelector('[data-testid="report-canvas"] .grid');
+          var grip = document.querySelector('[data-testid^="move-"]');
+          if (!grid || !grip) return 'missing';
+          var gap = parseFloat(getComputedStyle(grid).gap || '0') || 0;
+          var cell = (grid.getBoundingClientRect().width - gap * 5) / 6;
+          var bounds = grip.getBoundingClientRect();
+          var x = bounds.left + bounds.width / 2;
+          var y = bounds.top + bounds.height / 2;
+          function send(type, cx, cy) {
+            grip.dispatchEvent(new PointerEvent(type, {
+              bubbles: true, cancelable: true,
+              clientX: cx, clientY: cy,
+              pointerId: 1, isPrimary: true, buttons: 1,
+            }));
+          }
+          send('pointerdown', x, y);
+          var steps = 3;
+          var step = 0;
+          function travel() {
+            step += 1;
+            send('pointermove', x + cell * step, y);
+            if (step < steps) {
+              setTimeout(travel, 120);
+              return;
+            }
+            send('pointerup', x + cell * steps, y);
+          }
+          travel();
+          return 'dragged';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1200); })']);
+    const after = await visualPlacement(browser);
+    // One undo takes the whole drag back, not one step of it.
+    await browser.runJson(['click', '[data-testid="undo"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    const undone = await visualPlacement(browser);
+    return { before, after, undone };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.notEqual(outcome.after, outcome.before, 'the visual should have moved');
+  assert.equal(
+    outcome.undone,
+    outcome.before,
+    'one undo should take the whole drag back',
+  );
+});

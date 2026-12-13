@@ -194,6 +194,27 @@ function VisualCard({
     row: number;
     width: number;
     height: number;
+    /**
+     * Where the visual would sit if the pointer were let go now.
+     *
+     * The ref holds it as well as the state, because the pointer may be
+     * let go before the state has caught up with it.
+     */
+    placed: { column: number; row: number; width: number; height: number };
+  } | null>(null);
+  /**
+   * Where the visual would sit if the pointer were let go now.
+   *
+   * The preview is held by the card rather than by the report, so that the
+   * pointer moving does not ask the whole report to redraw. The report is
+   * told once, when the pointer is let go: a drag is one change, and one
+   * change is one step in the history.
+   */
+  const [preview, setPreview] = useState<{
+    column: number;
+    row: number;
+    width: number;
+    height: number;
   } | null>(null);
 
   const handleKeyDown = useCallback(
@@ -237,6 +258,12 @@ function VisualCard({
         row: visual.row,
         width: visual.width,
         height: visual.height,
+        placed: {
+          column: visual.column,
+          row: visual.row,
+          width: visual.width,
+          height: visual.height,
+        },
       };
       (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
       onSelect(visual.id);
@@ -248,36 +275,84 @@ function VisualCard({
     (event: React.PointerEvent) => {
       const current = drag.current;
       if (!current) return;
+      if (cellWidth <= 0) return;
+      const columns = Math.round((event.clientX - current.startX) / cellWidth);
+      const rows = Math.round((event.clientY - current.startY) / CELL_HEIGHT);
       if (current.kind === "move") {
-        if (cellWidth <= 0) return;
-        const columns = Math.round((event.clientX - current.startX) / cellWidth);
-        const rows = Math.round((event.clientY - current.startY) / CELL_HEIGHT);
         const column = Math.min(
           Math.max(1, current.column + columns),
           GRID_COLUMNS - current.width + 1,
         );
         const row = Math.max(1, current.row + rows);
-        if (column !== visual.column || row !== visual.row) {
-          onMove?.(visual.id, column, row);
-        }
+        current.placed = {
+          column,
+          row,
+          width: current.width,
+          height: current.height,
+        };
+        setPreview((existing) =>
+          existing &&
+          existing.column === column &&
+          existing.row === row
+            ? existing
+            : { ...current.placed },
+        );
         return;
       }
-      const columns = Math.round((event.clientX - current.startX) / cellWidth);
-      const rows = Math.round((event.clientY - current.startY) / CELL_HEIGHT);
       const width = Math.min(
         Math.max(MINIMUM_WIDTH, current.width + columns),
         GRID_COLUMNS - current.column + 1,
       );
       const height = Math.max(MINIMUM_HEIGHT, current.height + rows);
-      if (width !== visual.width || height !== visual.height) {
-        onResize?.(visual.id, width, height);
-      }
+      current.placed = {
+        column: current.column,
+        row: current.row,
+        width,
+        height,
+      };
+      setPreview((existing) =>
+        existing &&
+        existing.width === width &&
+        existing.height === height
+          ? existing
+          : { ...current.placed },
+      );
     },
-    [cellWidth, onMove, onResize, visual.column, visual.height, visual.id, visual.row, visual.width],
+    [cellWidth],
   );
 
+  /**
+   * Ends the drag and tells the report where the visual ended up.
+   *
+   * The report is told once, so that a drag is one step in the history
+   * rather than one step per pixel the pointer travelled.
+   */
   const endPointer = useCallback(() => {
+    const current = drag.current;
     drag.current = null;
+    setPreview(null);
+    if (!current) return;
+    const placed = current.placed;
+    if (current.kind === "move") {
+      if (placed.column !== current.column || placed.row !== current.row) {
+        onMove?.(visual.id, placed.column, placed.row);
+      }
+      return;
+    }
+    if (placed.width !== current.width || placed.height !== current.height) {
+      onResize?.(visual.id, placed.width, placed.height);
+    }
+  }, [onMove, onResize, visual.id]);
+
+  /**
+   * Abandons the drag.
+   *
+   * A drag that is cancelled leaves the visual where it was: the pointer
+   * was taken away, so the reader did not ask for a change.
+   */
+  const cancelPointer = useCallback(() => {
+    drag.current = null;
+    setPreview(null);
   }, []);
 
   return (
@@ -294,10 +369,10 @@ function VisualCard({
       onKeyDown={handleKeyDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endPointer}
-      onPointerCancel={endPointer}
+      onPointerCancel={cancelPointer}
       style={{
-        gridColumn: `${visual.column} / span ${visual.width}`,
-        gridRow: `${visual.row} / span ${visual.height}`,
+        gridColumn: `${preview?.column ?? visual.column} / span ${preview?.width ?? visual.width}`,
+        gridRow: `${preview?.row ?? visual.row} / span ${preview?.height ?? visual.height}`,
       }}
       className={cn(
         "bg-card relative flex min-h-40 flex-col rounded-lg border transition-shadow",
