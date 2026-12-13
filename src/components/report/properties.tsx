@@ -9,8 +9,9 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
-import { DRAG_MIME, qualifiedName } from "@/components/report/field-list";
+import { DRAG_MIME } from "@/components/report/field-list";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
+import { qualifiedName } from "@/lib/visual/spec";
 
 export interface PropertiesPaneProps {
   spec: VisualSpec | null;

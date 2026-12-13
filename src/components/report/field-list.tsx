@@ -11,6 +11,8 @@ import { Columns3, Hash, Sigma } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { FieldDescriptor } from "@/lib/visual/spec";
+import { qualifiedName } from "@/lib/visual/spec";
+export { qualifiedName };
 
 export interface FieldListProps {
   fields: FieldDescriptor[];
@@ -50,18 +52,6 @@ export function FieldList({ fields, selected, onSelect }: FieldListProps) {
       ))}
     </div>
   );
-}
-
-/**
- * The name a field is bound by.
- *
- * Two tables may hold a column of the same name, and then the bare name
- * does not say which one is meant. A column is therefore named by its table
- * as well. A measure is named by itself: a measure is not a column of a
- * table, and the engine knows a measure by its own name.
- */
-export function qualifiedName(field: FieldDescriptor): string {
-  return field.kind === "measure" ? field.name : `${field.table}.${field.name}`;
 }
 
 interface FieldRowProps {

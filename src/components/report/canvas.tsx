@@ -253,6 +253,38 @@ const VisualCard = memo(function VisualCard({
     [onMove, onSelect, selected, visual.id, visual.column, visual.row, visual.width],
   );
 
+  /**
+   * Makes the visual bigger or smaller with the keyboard.
+   *
+   * The handle that resizes is a handle of its own, so the arrow keys
+   * that reach it have to resize. The card's own handler moves the
+   * visual, and it would answer first, because the handle is inside the
+   * card - so the handle stops the event from carrying on.
+   */
+  const handleResizeKeyDown = useCallback(
+    (event: React.KeyboardEvent) => {
+      if (!onResize || !selected) return;
+      const step: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const change = step[event.key];
+      if (!change) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const width = Math.min(
+        Math.max(MINIMUM_WIDTH, visual.width + change[0]),
+        GRID_COLUMNS - visual.column + 1,
+      );
+      const height = Math.max(MINIMUM_HEIGHT, visual.height + change[1]);
+      if (width === visual.width && height === visual.height) return;
+      onResize(visual.id, width, height);
+    },
+    [onResize, selected, visual.id, visual.column, visual.row, visual.width, visual.height],
+  );
+
   const startPointer = useCallback(
     (kind: "move" | "resize") => (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -382,7 +414,7 @@ const VisualCard = memo(function VisualCard({
         gridRow: `${preview?.row ?? visual.row} / span ${preview?.height ?? visual.height}`,
       }}
       className={cn(
-        "bg-card relative flex min-h-40 flex-col rounded-lg border transition-shadow",
+        "bg-card focus-visible:ring-ring relative flex min-h-40 flex-col rounded-lg border transition-shadow focus-visible:ring-2 focus-visible:outline-none",
         selected
           ? "border-ring ring-ring/20 ring-2"
           : "border-border hover:border-muted-foreground/40",
@@ -408,7 +440,7 @@ const VisualCard = memo(function VisualCard({
           data-testid={`move-${visual.id}`}
           aria-label={`Move ${visual.spec.title ?? visual.spec.type}`}
           onPointerDown={startPointer("move")}
-          className="text-muted-foreground/50 hover:text-muted-foreground -mt-0.5 shrink-0 cursor-grab rounded p-0.5 active:cursor-grabbing"
+          className="text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-ring -mt-0.5 shrink-0 cursor-grab rounded p-0.5 focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
         >
           <GripVertical className="size-4" />
         </button>
@@ -436,7 +468,8 @@ const VisualCard = memo(function VisualCard({
           data-testid={`resize-${visual.id}`}
           aria-label={`Resize ${visual.spec.title ?? visual.spec.type}`}
           onPointerDown={startPointer("resize")}
-          className="text-muted-foreground/60 hover:text-foreground absolute right-1 bottom-1 cursor-se-resize rounded p-0.5"
+          onKeyDown={handleResizeKeyDown}
+          className="text-muted-foreground/60 hover:text-foreground focus-visible:ring-ring absolute right-1 bottom-1 cursor-se-resize rounded p-0.5 focus-visible:ring-2 focus-visible:outline-none"
         >
           <Maximize2 className="size-3.5" />
         </button>
@@ -458,7 +491,7 @@ function VisualBody({ visual }: { visual: CanvasVisual }) {
   }
 
   if (visual.spec.type === "table") {
-    return <DataTable data={visual.state.data} />;
+    return <DataTable data={visual.state.data} spec={visual.spec} />;
   }
 
   return (
@@ -470,13 +503,19 @@ function VisualBody({ visual }: { visual: CanvasVisual }) {
   );
 }
 
-function DataTable({ data }: { data: VisualData }) {
+function DataTable({ data, spec }: { data: VisualData; spec: VisualSpec }) {
+  // The first column of a table holds the field the reader bound to it,
+  // so the header says which field that is rather than a word that is the
+  // same for every table.
+  const grouped = spec.bindings.find((binding) => binding.role === "axis" || binding.role === "detail");
   return (
     <div data-testid="data-table" className="h-full overflow-auto">
       <table className="w-full text-xs">
         <thead className="bg-muted/50 sticky top-0">
           <tr>
-            <th className="px-2 py-1 text-left font-medium">Category</th>
+            <th className="px-2 py-1 text-left font-medium">
+              {grouped ? shortName(grouped.field) : "Category"}
+            </th>
             {data.series.map((series) => (
               <th key={series.name} className="px-2 py-1 text-right font-medium">
                 {series.name}

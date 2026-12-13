@@ -54,6 +54,18 @@ export interface FieldDescriptor {
   type: string;
 }
 
+/**
+ * The name a field is bound by.
+ *
+ * Two tables may hold a column of the same name, and then the bare name
+ * does not say which one is meant. A column is therefore named by its table
+ * as well. A measure is named by itself: a measure is not a column of a
+ * table, and the engine knows a measure by its own name.
+ */
+export function qualifiedName(field: FieldDescriptor): string {
+  return field.kind === "measure" ? field.name : `${field.table}.${field.name}`;
+}
+
 /** The result of running a visual's plan. */
 export interface VisualData {
   /** The group keys, in order. */
