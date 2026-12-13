@@ -46,7 +46,14 @@ export function loadConfig(configPath) {
   if (!existsSync(resolved)) {
     throw new VisualHarnessError(`Visual config not found: ${resolved}`);
   }
-  return JSON.parse(readFileSync(resolved, 'utf8'));
+  const config = JSON.parse(readFileSync(resolved, 'utf8'));
+  // The address the application is served from can be overridden, so that
+  // the tests run against a build on any port rather than only on the one
+  // the configuration names.
+  if (process.env.OPENDV_BASE_URL) {
+    config.baseUrl = process.env.OPENDV_BASE_URL;
+  }
+  return config;
 }
 
 // --- agent-browser plumbing --------------------------------------------------

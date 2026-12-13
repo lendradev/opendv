@@ -550,6 +550,55 @@ export function Workspace() {
   );
 
   /**
+   * Moves a visual to another place on the canvas.
+   *
+   * A visual that is moved may land on top of another one, so the visual
+   * that was in the way is moved down to the next free row. A report
+   * where two charts cover each other shows only one of them, and the
+   * reader has no way to find the other.
+   */
+  const handleMoveVisual = useCallback(
+    (id: string, column: number, row: number) => {
+      setVisuals((current) => {
+        const moving = current.find((visual) => visual.id === id);
+        if (!moving) return current;
+        const others = current.filter((visual) => visual.id !== id);
+        let placed = { column, row };
+        // The visual is pushed down until it covers nothing.
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const clash = others.find(
+            (visual) =>
+              placed.column < visual.column + visual.width &&
+              placed.column + moving.width > visual.column &&
+              placed.row < visual.row + visual.height &&
+              placed.row + moving.height > visual.row,
+          );
+          if (!clash) break;
+          placed = { column: placed.column, row: clash.row + clash.height };
+        }
+        return current.map((visual) =>
+          visual.id === id
+            ? { ...visual, column: placed.column, row: placed.row }
+            : visual,
+        );
+      });
+    },
+    [],
+  );
+
+  /** Changes how large a visual is on the canvas. */
+  const handleResizeVisual = useCallback(
+    (id: string, width: number, height: number) => {
+      setVisuals((current) =>
+        current.map((visual) =>
+          visual.id === id ? { ...visual, width, height } : visual,
+        ),
+      );
+    },
+    [],
+  );
+
+  /**
    * Adds a visual to the canvas.
    *
    * The new visual is bound to the fields that suit it, so that it shows
@@ -1149,6 +1198,8 @@ export function Workspace() {
             onAdd={handleAddVisual}
             onRemove={handleRemoveVisual}
             canAdd={model !== null}
+            onMove={handleMoveVisual}
+            onResize={handleResizeVisual}
           />
         </main>
 

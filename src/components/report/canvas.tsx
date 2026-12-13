@@ -8,13 +8,14 @@
 // selection.
 
 import * as React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   LineChart,
   PieChart,
   Table2,
   GripVertical,
+  Maximize2,
   Trash2,
 } from "lucide-react";
 
@@ -52,7 +53,23 @@ export interface ReportCanvasProps {
   onRemove: (id: string) => void;
   /** Whether there is data to draw a visual from. */
   canAdd: boolean;
+  /** Called with the id of the visual and where it now sits. */
+  onMove?: (
+    id: string,
+    column: number,
+    row: number,
+  ) => void;
+  /** Called with the id of the visual and how large it now is. */
+  onResize?: (id: string, width: number, height: number) => void;
 }
+
+/** The number of columns on the canvas grid. */
+const GRID_COLUMNS = 6;
+/** The smallest a visual may be, in grid cells. */
+const MINIMUM_WIDTH = 2;
+const MINIMUM_HEIGHT = 2;
+/** The height of one row of the grid, in pixels. It matches grid-auto-rows. */
+const CELL_HEIGHT = 160;
 
 export function ReportCanvas({
   visuals,
@@ -61,11 +78,44 @@ export function ReportCanvas({
   onAdd,
   onRemove,
   canAdd,
+  onMove,
+  onResize,
 }: ReportCanvasProps) {
   const ordered = useMemo(
     () => [...visuals].sort((a, b) => a.row - b.row || a.column - b.column),
     [visuals],
   );
+  // The observer that keeps the cell width in step with the grid.
+  const observer = useRef<ResizeObserver | null>(null);
+  // The width of one cell of the grid, measured from the grid itself. A
+  // drag is turned into a number of cells by dividing the distance the
+  // pointer travelled by this.
+  const [cellWidth, setCellWidth] = useState(0);
+
+  /**
+   * Measures the grid when it appears.
+   *
+   * The grid is only rendered once there is a visual to put on it, so it is
+   * measured through a callback ref rather than through an effect: an
+   * effect on mount would find no grid to measure and never measure one.
+   */
+  const measureGrid = useCallback((element: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!element) return;
+    const measure = () => {
+      const bounds = element.getBoundingClientRect();
+      const styles = getComputedStyle(element);
+      const gap = parseFloat(styles.gap || "0") || 0;
+      setCellWidth((bounds.width - gap * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
+    };
+    measure();
+    const next = new ResizeObserver(measure);
+    next.observe(element);
+    observer.current = next;
+  }, []);
+
+  React.useEffect(() => () => observer.current?.disconnect(), []);
 
   return (
     <div className="flex h-full flex-col">
@@ -92,7 +142,7 @@ export function ReportCanvas({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-6 gap-4">
+          <div ref={measureGrid} className="grid grid-cols-6 grid-auto-rows-40 gap-4">
             {ordered.map((visual) => (
               <VisualCard
                 key={visual.id}
@@ -100,6 +150,9 @@ export function ReportCanvas({
                 selected={visual.id === selectedId}
                 onSelect={onSelect}
                 onRemove={onRemove}
+                onMove={onMove}
+                onResize={onResize}
+                cellWidth={cellWidth}
               />
             ))}
           </div>
@@ -114,20 +167,118 @@ interface VisualCardProps {
   selected: boolean;
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
+  onMove?: (id: string, column: number, row: number) => void;
+  onResize?: (id: string, width: number, height: number) => void;
+  /** The width of one cell of the grid, in pixels. */
+  cellWidth: number;
 }
 
-function VisualCard({ visual, selected, onSelect, onRemove }: VisualCardProps) {
+function VisualCard({
+  visual,
+  selected,
+  onSelect,
+  onRemove,
+  onMove,
+  onResize,
+  cellWidth,
+}: VisualCardProps) {
   const Icon = VISUAL_ICONS[visual.spec.type] ?? BarChart3;
+  // The drag is tracked through a ref rather than through state, because
+  // the pointer moves many times a second and the card does not redraw for
+  // each of them.
+  const drag = useRef<{
+    kind: "move" | "resize";
+    startX: number;
+    startY: number;
+    column: number;
+    row: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         onSelect(visual.id);
+        return;
+      }
+      // The arrow keys move the visual, so that a report can be arranged
+      // with the keyboard alone.
+      if (!onMove || !selected) return;
+      const step: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const move = step[event.key];
+      if (!move) return;
+      event.preventDefault();
+      const column = Math.min(
+        Math.max(1, visual.column + move[0]),
+        GRID_COLUMNS - visual.width + 1,
+      );
+      const row = Math.max(1, visual.row + move[1]);
+      onMove(visual.id, column, row);
+    },
+    [onMove, onSelect, selected, visual.id, visual.column, visual.row, visual.width],
+  );
+
+  const startPointer = useCallback(
+    (kind: "move" | "resize") => (event: React.PointerEvent) => {
+      event.stopPropagation();
+      event.preventDefault();
+      drag.current = {
+        kind,
+        startX: event.clientX,
+        startY: event.clientY,
+        column: visual.column,
+        row: visual.row,
+        width: visual.width,
+        height: visual.height,
+      };
+      (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+      onSelect(visual.id);
+    },
+    [onSelect, visual.column, visual.row, visual.width, visual.height, visual.id],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent) => {
+      const current = drag.current;
+      if (!current) return;
+      if (current.kind === "move") {
+        if (cellWidth <= 0) return;
+        const columns = Math.round((event.clientX - current.startX) / cellWidth);
+        const rows = Math.round((event.clientY - current.startY) / CELL_HEIGHT);
+        const column = Math.min(
+          Math.max(1, current.column + columns),
+          GRID_COLUMNS - current.width + 1,
+        );
+        const row = Math.max(1, current.row + rows);
+        if (column !== visual.column || row !== visual.row) {
+          onMove?.(visual.id, column, row);
+        }
+        return;
+      }
+      const columns = Math.round((event.clientX - current.startX) / cellWidth);
+      const rows = Math.round((event.clientY - current.startY) / CELL_HEIGHT);
+      const width = Math.min(
+        Math.max(MINIMUM_WIDTH, current.width + columns),
+        GRID_COLUMNS - current.column + 1,
+      );
+      const height = Math.max(MINIMUM_HEIGHT, current.height + rows);
+      if (width !== visual.width || height !== visual.height) {
+        onResize?.(visual.id, width, height);
       }
     },
-    [onSelect, visual.id],
+    [cellWidth, onMove, onResize, visual.column, visual.height, visual.id, visual.row, visual.width],
   );
+
+  const endPointer = useCallback(() => {
+    drag.current = null;
+  }, []);
 
   return (
     <div
@@ -141,12 +292,15 @@ function VisualCard({ visual, selected, onSelect, onRemove }: VisualCardProps) {
         onSelect(visual.id);
       }}
       onKeyDown={handleKeyDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
       style={{
-        gridColumn: `span ${visual.width}`,
-        gridRow: `span ${visual.height}`,
+        gridColumn: `${visual.column} / span ${visual.width}`,
+        gridRow: `${visual.row} / span ${visual.height}`,
       }}
       className={cn(
-        "bg-card flex min-h-40 flex-col rounded-lg border transition-shadow",
+        "bg-card relative flex min-h-40 flex-col rounded-lg border transition-shadow",
         selected
           ? "border-ring ring-ring/20 ring-2"
           : "border-border hover:border-muted-foreground/40",
@@ -162,7 +316,20 @@ function VisualCard({ visual, selected, onSelect, onRemove }: VisualCardProps) {
             {describeBindings(visual.spec)}
           </p>
         </div>
-        <GripVertical className="text-muted-foreground/50 size-4 shrink-0" />
+        {/*
+         * The grip is the handle the visual is moved by. It is a button, so
+         * that the keyboard can reach it, and it is what the pointer
+         * presses to start a move.
+         */}
+        <button
+          type="button"
+          data-testid={`move-${visual.id}`}
+          aria-label={`Move ${visual.spec.title ?? visual.spec.type}`}
+          onPointerDown={startPointer("move")}
+          className="text-muted-foreground/50 hover:text-muted-foreground -mt-0.5 shrink-0 cursor-grab rounded p-0.5 active:cursor-grabbing"
+        >
+          <GripVertical className="size-4" />
+        </button>
         {selected ? (
           <button
             type="button"
@@ -181,6 +348,17 @@ function VisualCard({ visual, selected, onSelect, onRemove }: VisualCardProps) {
       <div className="min-h-0 flex-1 px-2 pb-3">
         <VisualBody visual={visual} />
       </div>
+      {selected ? (
+        <button
+          type="button"
+          data-testid={`resize-${visual.id}`}
+          aria-label={`Resize ${visual.spec.title ?? visual.spec.type}`}
+          onPointerDown={startPointer("resize")}
+          className="text-muted-foreground/60 hover:text-foreground absolute right-1 bottom-1 cursor-se-resize rounded p-0.5"
+        >
+          <Maximize2 className="size-3.5" />
+        </button>
+      ) : null}
     </div>
   );
 }

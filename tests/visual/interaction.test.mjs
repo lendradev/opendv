@@ -42,6 +42,22 @@ async function withApplication(fn) {
     const opened = await browser.runJson(['open', BASE_URL], { allowFailure: true });
     if (!opened.success) return null;
     await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
+    // A report that a previous run left behind would decide what this run
+    // sees, so the stored report is cleared before the test starts.
+    await browser.runJson(
+      [
+        'eval',
+        `new Promise(function (resolve) {
+          var request = indexedDB.deleteDatabase('opendv');
+          request.onsuccess = function () { resolve('cleared'); };
+          request.onerror = function () { resolve('error'); };
+          request.onblocked = function () { resolve('blocked'); };
+        })`,
+      ],
+      { allowFailure: true },
+    );
+    await browser.runJson(['reload'], { allowFailure: true });
+    await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
     return await fn(browser);
   } finally {
     await browser.close();
@@ -141,11 +157,13 @@ test('e2e: a field dropped on a slot binds it', async (t) => {
   const outcome = await withApplication(async (browser) => {
     if (!(await openSample(browser))) return { skipped: true };
     await openReportRail(browser);
-    const before = await slotValue(browser, 'y');
-    const dropped = await dragFieldOntoSlot(browser, 'sample.Amount', 'y');
+    // The series slot is empty when the file is opened, so a field that
+    // lands there changes what the slot holds.
+    const before = await slotValue(browser, 'series');
+    const dropped = await dragFieldOntoSlot(browser, 'sample.Amount', 'series');
     if (dropped.success && dropped.data?.result === 'missing') return { skipped: true };
     await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 100); })']);
-    return { before, after: await slotValue(browser, 'y'), dropped: dropped.data?.result };
+    return { before, after: await slotValue(browser, 'series'), dropped: dropped.data?.result };
   });
 
   if (!outcome || outcome.skipped) {
@@ -491,4 +509,194 @@ test('e2e: the report is still there after the page is reloaded', async (t) => {
   assert.equal(outcome.stored, 'filters,model,sources,visuals');
   assert.ok(outcome.cards > 0, 'the visuals of the report should be back');
   assert.ok(outcome.fields > 0, 'the fields of the report should be back');
+});
+
+/**
+ * Drags a visual by its grip, the way a pointer does.
+ *
+ * The pointer events are built in the page and dispatched there, because a
+ * drag cannot cross into the page from outside it.
+ */
+async function dragVisual(browser, columns) {
+  return browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var grid = document.querySelector('[data-testid="report-canvas"] .grid');
+        var grip = document.querySelector('[data-testid^="move-"]');
+        if (!grid || !grip) return 'missing';
+        var gap = parseFloat(getComputedStyle(grid).gap || '0') || 0;
+        var cell = (grid.getBoundingClientRect().width - gap * 5) / 6;
+        var bounds = grip.getBoundingClientRect();
+        var x = bounds.left + bounds.width / 2;
+        var y = bounds.top + bounds.height / 2;
+        function send(type, cx, cy) {
+          grip.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, cancelable: true,
+            clientX: cx, clientY: cy,
+            pointerId: 1, isPrimary: true, buttons: 1,
+          }));
+        }
+        send('pointerdown', x, y);
+        send('pointermove', x + cell * ${columns}, y);
+        send('pointerup', x + cell * ${columns}, y);
+        return 'dragged';
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+}
+
+/**
+ * Resizes a visual by its corner handle, the way a pointer does.
+ */
+async function resizeVisual(browser, columns) {
+  return browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var grid = document.querySelector('[data-testid="report-canvas"] .grid');
+        var handle = document.querySelector('[data-testid^="resize-"]');
+        if (!grid || !handle) return 'missing';
+        var gap = parseFloat(getComputedStyle(grid).gap || '0') || 0;
+        var cell = (grid.getBoundingClientRect().width - gap * 5) / 6;
+        var bounds = handle.getBoundingClientRect();
+        var x = bounds.left + bounds.width / 2;
+        var y = bounds.top + bounds.height / 2;
+        function send(type, cx, cy) {
+          handle.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, cancelable: true,
+            clientX: cx, clientY: cy,
+            pointerId: 1, isPrimary: true, buttons: 1,
+          }));
+        }
+        send('pointerdown', x, y);
+        send('pointermove', x + cell * ${columns}, y);
+        send('pointerup', x + cell * ${columns}, y);
+        return 'resized';
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+}
+
+/** Where a visual sits on the grid, as "row column height width". */
+async function visualPlacement(browser) {
+  const found = await browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var card = document.querySelector('[data-testid="visual-card"]');
+        if (!card) return 'missing';
+        var match = /grid-area:\\s*(\\d+)\\s*\\/\\s*(\\d+)\\s*\\/\\s*span\\s*(\\d+)\\s*\\/\\s*span\\s*(\\d+)/
+          .exec(card.getAttribute('style') || '');
+        if (!match) return card.getAttribute('style') || 'unknown';
+        return [match[1], match[2], match[3], match[4]].join(' ');
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+  return found.data?.result ?? null;
+}
+
+test('e2e: a visual can be moved on the canvas', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const before = await visualPlacement(browser);
+    await dragVisual(browser, 2);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    const after = await visualPlacement(browser);
+    return { before, after };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.ok(outcome.before && outcome.before !== 'missing', 'the visual should be on the canvas');
+  assert.notEqual(
+    outcome.after,
+    outcome.before,
+    'the visual should have moved to another column',
+  );
+});
+
+test('e2e: a visual can be resized on the canvas', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const before = await visualPlacement(browser);
+    await resizeVisual(browser, 2);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    const after = await visualPlacement(browser);
+    return { before, after };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.ok(outcome.before && outcome.before !== 'missing', 'the visual should be on the canvas');
+  const beforeWidth = Number(outcome.before.split(" ")[3]);
+  const afterWidth = Number(outcome.after.split(" ")[3]);
+  assert.ok(
+    afterWidth > beforeWidth,
+    `the visual should have become wider, ${outcome.before} -> ${outcome.after}`,
+  );
+});
+
+test('e2e: a moved visual keeps its place after a reload', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    await dragVisual(browser, 2);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    const moved = await visualPlacement(browser);
+    await browser.runJson(['reload'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 2500); })']);
+    await openReportRail(browser);
+    const after = await visualPlacement(browser);
+    return { moved, after };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.equal(outcome.after, outcome.moved, 'the place should survive the reload');
+});
+
+test('e2e: the arrow keys move the selected visual', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const before = await visualPlacement(browser);
+    await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var card = document.querySelector('[data-testid="visual-card"]');
+          if (!card) return 'missing';
+          card.focus();
+          card.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'ArrowRight', bubbles: true, cancelable: true,
+          }));
+          return 'pressed';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    const after = await visualPlacement(browser);
+    return { before, after };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  const beforeColumn = Number(outcome.before?.split(' ')[1]);
+  const afterColumn = Number(outcome.after?.split(' ')[1]);
+  assert.equal(
+    afterColumn,
+    beforeColumn + 1,
+    'the visual should have moved one column to the right',
+  );
 });
