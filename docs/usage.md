@@ -127,7 +127,20 @@ resizing a visual is a change, so it can be taken back like any other.
 The report is written down in your browser as you work, and it is still there
 when you close the tab and come back - including with no network at all.
 
-**New report** in the header clears it and starts from nothing.
+## More than one report
+
+You can keep more than one report, so two datasets can be worked on side by
+side.
+
+- The list in the header says which report is open. Pick another one from it
+  and the report you were on is kept.
+- **New report** starts an empty report and opens it. The report you were on
+  is not thrown away.
+- A report is named after the file it was made from.
+- Every report keeps its own model, visuals, filters and files.
+
+Opening a report reads its files back into the engine, so the first moment
+after the switch can take a moment.
 
 ## Working with the model
 

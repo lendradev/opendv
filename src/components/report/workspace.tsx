@@ -13,7 +13,6 @@ import {
   BarChart3,
   Database,
   Download,
-  FilePlus2,
   Moon,
   Network,
   PanelRight,
@@ -33,7 +32,15 @@ import type { Model } from "@/src/engine/model";
 import { validateProject } from "@/src/engine/model";
 import type { Column, ColumnType, Measure, Relationship } from "@/src/engine/model";
 import { runVisual } from "@/lib/visual/run";
-import { loadReport, saveReport, clearReport } from "@/lib/report/storage";
+import type { StoredReport } from "@/lib/report/storage";
+import {
+  EMPTY_LIBRARY,
+  defaultReportName,
+  loadLibrary,
+  reportId as makeReportId,
+  saveLibrary,
+  type ReportLibrary,
+} from "@/lib/report/library";
 import { History, type ReportState } from "@/lib/report/history";
 import {
   toFilterContext,
@@ -43,6 +50,7 @@ import { Slicer } from "@/components/report/slicer";
 import { DataPanel } from "@/components/report/data-panel";
 import { FieldList, qualifiedName } from "@/components/report/field-list";
 import { ModelPanel, type RelationshipSummary } from "@/components/report/model-panel";
+import { ReportSwitcher } from "@/components/report/report-switcher";
 import { PropertiesPane } from "@/components/report/properties";
 import {
   ReportCanvas,
@@ -151,6 +159,81 @@ function nextFreeSpot(visuals: CanvasVisual[]): { column: number; row: number } 
   return { column: 1, row: 1 };
 }
 
+/**
+ * Puts a report on the screen.
+ *
+ * The files are read back into the engine first, because a report that
+ * remembers its model but not its data describes tables the engine no
+ * longer holds, and every visual of it stops working.
+ */
+async function openReport(
+  report: StoredReport,
+  isCancelled: () => boolean,
+  setters: {
+    setModel: (model: Model | null) => void;
+    setSources: (sources: Record<string, string>) => void;
+    setFilters: (filters: ReportFilter[]) => void;
+    setVisuals: (visuals: CanvasVisual[]) => void;
+    setSelectedId: (id: string | null) => void;
+    setFields: (fields: FieldDescriptor[]) => void;
+    setRowCounts: (counts: Record<string, number>) => void;
+  },
+): Promise<void> {
+  try {
+    const handle = await engineOnce();
+    for (const [name, text] of Object.entries(report.sources)) {
+      await handle.loadCsv(name, text);
+    }
+  } catch {
+    // Without the engine the report cannot be shown, but the model and the
+    // visuals still can, so they are put back either way.
+  }
+  if (isCancelled()) return;
+  setters.setModel(report.model);
+  setters.setSources(report.sources);
+  setters.setFilters(report.filters ?? []);
+  setters.setVisuals(
+    report.visuals.map((visual) => ({
+      ...visual,
+      state: { kind: "loading", message: "Running the query" } as VisualState,
+    })),
+  );
+  setters.setSelectedId(report.visuals[0]?.id ?? null);
+  // The measures belong to the field list too: a visual bound to a
+  // measure has to be able to find it again after a reload.
+  setters.setFields([
+    ...report.model.tables.flatMap((table) =>
+      table.columns.map((column) => ({
+        name: column.name,
+        table: table.name,
+        kind: "column" as const,
+        type: column.type,
+      })),
+    ),
+    ...report.model.measures.map((measure) => ({
+      name: measure.name,
+      table: "",
+      kind: "measure" as const,
+      type: "number",
+    })),
+  ]);
+  // The row counts are counted again, because the files have just been
+  // read back into the engine and a table that shows no rows is a table
+  // the reader has just opened.
+  const counts: Record<string, number> = {};
+  try {
+    const handle = await engineOnce();
+    for (const table of report.model.tables) {
+      counts[table.name] = (await handle.rows(table.name)).length;
+    }
+  } catch {
+    // Without the engine the counts are unknown, and zero is a fair
+    // answer for a table whose rows cannot be read.
+  }
+  if (isCancelled()) return;
+  setters.setRowCounts(counts);
+}
+
 export function Workspace() {
   const [rail, setRail] = useState<Rail>("report");
   const [visuals, setVisuals] = useState<CanvasVisual[]>([]);
@@ -166,6 +249,15 @@ export function Workspace() {
   /** The filters the reader has set on the report. */
   const [filters, setFilters] = useState<ReportFilter[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * The reports the reader has, and the one that is open.
+   *
+   * A reader may work on more than one report, so the reports are kept
+   * apart and one of them is open at a time.
+   */
+  const [library, setLibrary] = useState<ReportLibrary>(EMPTY_LIBRARY);
+  /** The id of the report that is open. */
+  const [reportId, setReportId] = useState<string | null>(null);
   const install = useInstall();
 
   /**
@@ -203,6 +295,28 @@ export function Workspace() {
       canRedo: history.current.canRedo(),
     });
   }, [model, visuals, fields, filters, sources]);
+
+  /**
+   * The report as it is written down.
+   *
+   * A report that has no file open yet holds nothing, and says so.
+   */
+  const currentReport = useMemo<StoredReport | null>(() => {
+    if (!model) return null;
+    return {
+      model,
+      visuals: visuals.map((visual) => ({
+        id: visual.id,
+        spec: visual.spec,
+        column: visual.column,
+        row: visual.row,
+        width: visual.width,
+        height: visual.height,
+      })),
+      sources,
+      filters,
+    };
+  }, [model, visuals, sources, filters]);
 
   // A change is recorded when the report changes. The result of running
   // the queries is not a change the user made, and it does not count as
@@ -416,6 +530,23 @@ export function Workspace() {
         );
         setError(null);
 
+        // A report is named after the file it was made from, because that
+        // is what the reader will recognise it by. The name is only set
+        // when the report is still empty, so that a report keeps the name
+        // it was given.
+        setLibrary((current) => {
+          if (!reportId) return current;
+          const entries = current.entries.map((entry) =>
+            entry.id === reportId && entry.report === null
+              ? {
+                  ...entry,
+                  name: defaultReportName(current.entries, tables[0].name),
+                }
+              : entry,
+          );
+          return { ...current, entries };
+        });
+
         // The mock visuals describe a table that does not exist yet, so the
         // canvas is replaced with one visual bound to the real fields. A
         // file opened later leaves the canvas alone.
@@ -597,6 +728,89 @@ export function Workspace() {
     },
     [],
   );
+
+  /**
+   * Opens another report.
+   *
+   * The report that is open is written down first, because the reader may
+   * have changed it since it was last written. The history of the report
+   * that is open is dropped, because the steps of one report do not
+   * describe another.
+   */
+  const handleOpenReport = useCallback(
+    (id: string) => {
+      if (id === reportId) return;
+      // The report that is open is kept as it is now, because the reader
+      // may have changed it since it was last written down.
+      const entries = library.entries.map((entry) =>
+        entry.id === reportId && currentReport
+          ? { ...entry, report: currentReport }
+          : entry,
+      );
+      const target = entries.find((entry) => entry.id === id);
+      if (!target) return;
+      const next: ReportLibrary = { entries, currentId: id };
+      setLibrary(next);
+      setReportId(id);
+      void saveLibrary(next);
+      history.current = new History();
+      setHistoryState({ canUndo: false, canRedo: false });
+      setModel(null);
+      setVisuals([]);
+      setFields([]);
+      setSources({});
+      setRowCounts({});
+      setSelectedId(null);
+      setFilters([]);
+      setError(null);
+      if (target.report) {
+        void openReport(target.report, () => false, {
+          setModel,
+          setSources,
+          setFilters,
+          setVisuals,
+          setSelectedId,
+          setFields,
+          setRowCounts,
+        });
+      }
+    },
+    [reportId, currentReport, library.entries],
+  );
+
+  /**
+   * Starts a new report.
+   *
+   * The report that is open is kept: a reader who starts a new report is
+   * working on a second thing, not throwing the first one away.
+   */
+  const handleNewReport = useCallback(() => {
+    const id = makeReportId();
+    const entries = library.entries.map((entry) =>
+      entry.id === reportId && currentReport
+        ? { ...entry, report: currentReport }
+        : entry,
+    );
+    entries.push({
+      id,
+      name: defaultReportName(entries),
+      report: null,
+    });
+    const next: ReportLibrary = { entries, currentId: id };
+    setLibrary(next);
+    setReportId(id);
+    void saveLibrary(next);
+    history.current = new History();
+    setHistoryState({ canUndo: false, canRedo: false });
+    setModel(null);
+    setVisuals([]);
+    setFields([]);
+    setSources({});
+    setRowCounts({});
+    setSelectedId(null);
+    setFilters([]);
+    setError(null);
+  }, [reportId, currentReport, library.entries]);
 
   /**
    * Adds a visual to the canvas.
@@ -890,96 +1104,72 @@ export function Workspace() {
     void refresh();
   }, [model, refresh, specification, filterSignature]);
 
-  // The report is written down as it changes, so that a page that is
-  // reloaded finds the work still there.
+  /**
+   * The report is written down as it changes, so that a page that is
+   * reloaded finds the work still there.
+   *
+   * The report that is open is written into the library under its own id,
+   * and the library itself is written down, so that several reports can be
+   * kept side by side.
+   */
   React.useEffect(() => {
-    if (!model) return;
+    if (!reportId) return;
     const timer = setTimeout(() => {
-      void saveReport({
-        model,
-        visuals: visuals.map((visual) => ({
-          id: visual.id,
-          spec: visual.spec,
-          column: visual.column,
-          row: visual.row,
-          width: visual.width,
-          height: visual.height,
-        })),
-        sources,
-        filters,
-      }).catch(() => {
+      void (async () => {
+        const next: ReportLibrary = {
+          entries: library.entries.map((entry) =>
+            entry.id === reportId && currentReport
+              ? { ...entry, report: currentReport }
+              : entry,
+          ),
+          currentId: reportId,
+        };
+        setLibrary(next);
+        await saveLibrary(next);
+      })().catch(() => {
         // A report that cannot be written down is not a reason to stop
         // working; the user is told by the storage being unavailable.
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [model, visuals, sources, filters]);
+  }, [reportId, currentReport, library.entries]);
 
-  // The report of the last visit is read back when the page opens.
+  // The reports of the last visit are read back when the page opens.
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const stored = await loadReport().catch(() => null);
-      if (!stored || cancelled) return;
-      try {
-        const handle = await engineOnce();
-        // The files are read back into the engine, because the tables they
-        // made are not there any more.
-        for (const [name, text] of Object.entries(stored.sources)) {
-          await handle.loadCsv(name, text);
-        }
-      } catch {
-        // Without the engine the report cannot be shown, but the model and
-        // the visuals still can, so they are put back either way.
-      }
+      const stored = await loadLibrary().catch(() => EMPTY_LIBRARY);
       if (cancelled) return;
-      setModel(stored.model);
-      setSources(stored.sources);
-      setFilters(stored.filters ?? []);
-      setVisuals(
-        stored.visuals.map((visual) => ({
-          ...visual,
-          state: { kind: "loading", message: "Running the query" } as VisualState,
-        })),
-      );
-      setSelectedId(stored.visuals[0]?.id ?? null);
-      // The measures belong to the field list too: a visual bound to a
-      // measure has to be able to find it again after a reload.
-      setFields([
-        ...stored.model.tables.flatMap((table) =>
-          table.columns.map((column) => ({
-            name: column.name,
-            table: table.name,
-            kind: "column" as const,
-            type: column.type,
-          })),
-        ),
-        ...stored.model.measures.map((measure) => ({
-          name: measure.name,
-          table: "",
-          kind: "measure" as const,
-          type: "number",
-        })),
-      ]);
-      // The row counts are counted again, because the files have just been
-      // read back into the engine and a table that shows no rows is a table
-      // the reader has just opened.
-      const counts: Record<string, number> = {};
-      try {
-        const handle = await engineOnce();
-        for (const table of stored.model.tables) {
-          counts[table.name] = (await handle.rows(table.name)).length;
-        }
-      } catch {
-        // Without the engine the counts are unknown, and zero is a fair
-        // answer for a table whose rows cannot be read.
+      if (stored.entries.length === 0) {
+        // The reader has no report yet, so one is made for them. It is
+        // empty until they open a file in it.
+        const id = makeReportId();
+        const entries = [{ id, name: "Report", report: null }];
+        setLibrary({ entries, currentId: id });
+        setReportId(id);
+        return;
       }
-      if (cancelled) return;
-      setRowCounts(counts);
+      const current =
+        stored.entries.find((entry) => entry.id === stored.currentId) ??
+        stored.entries[0];
+      setLibrary(stored);
+      setReportId(current.id);
+      if (!current.report) return;
+      await openReport(current.report, () => cancelled, {
+        setModel,
+        setSources,
+        setFilters,
+        setVisuals,
+        setSelectedId,
+        setFields,
+        setRowCounts,
+      });
     })();
     return () => {
       cancelled = true;
     };
+    // The reports are read once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -1036,37 +1226,12 @@ export function Workspace() {
           <Redo2 />
         </Button>
 
-        {model ? (
-          <Button
-            data-testid="new-report"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              // Starting a new report throws the old one away, and the old
-              // one is the only copy of the work. The reader is asked
-              // first.
-              if (
-                !window.confirm(
-                  "Start a new report? The current report and the files it holds are removed from this device.",
-                )
-              ) {
-                return;
-              }
-              setModel(null);
-              setVisuals([]);
-              setFields([]);
-              setSources({});
-              setRowCounts({});
-              setSelectedId(null);
-              setFilters([]);
-              setError(null);
-              void clearReport();
-            }}
-          >
-            <FilePlus2 />
-            New report
-          </Button>
-        ) : null}
+        <ReportSwitcher
+          entries={library.entries}
+          currentId={reportId}
+          onOpen={handleOpenReport}
+          onNew={handleNewReport}
+        />
 
         {error ? (
           <p

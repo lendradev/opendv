@@ -459,11 +459,12 @@ test('e2e: the report is still there after the page is reloaded', async (t) => {
             var request = indexedDB.open('opendv', 1);
             request.onsuccess = function () {
               var db = request.result;
-              var get = db.transaction('report', 'readonly').objectStore('report').get('current');
+              var get = db.transaction('library', 'readonly').objectStore('library').get('reports');
               get.onsuccess = function () {
                 var value = get.result;
-                if (value) {
-                  resolve(Object.keys(value).sort().join(','));
+                var entry = value && value.entries && value.entries[0];
+                if (entry && entry.report) {
+                  resolve(Object.keys(entry.report).sort().join(','));
                   return;
                 }
                 if (Date.now() > deadline) {
@@ -699,4 +700,59 @@ test('e2e: the arrow keys move the selected visual', async (t) => {
     beforeColumn + 1,
     'the visual should have moved one column to the right',
   );
+});
+
+test('e2e: a reader can keep more than one report', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const first = await visualCount(browser);
+    // A second report is started. The report that is open is kept, so the
+    // reader did not throw the first one away.
+    await browser.runJson(['click', '[data-testid="new-report"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 600); })']);
+    const options = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var select = document.querySelector('[data-testid="report-switcher"]');
+          if (!select) return 'missing';
+          return Array.prototype.map.call(select.options, function (option) {
+            return option.textContent;
+          }).join('|');
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    const empty = await visualCount(browser);
+    // The first report is opened again, and its visual is there.
+    await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var select = document.querySelector('[data-testid="report-switcher"]');
+          if (!select || select.options.length < 2) return 'missing';
+          select.selectedIndex = 0;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'switched';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const back = await visualCount(browser);
+    return {
+      first,
+      empty,
+      back,
+      options: options.data?.result,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.match(outcome.options ?? '', /\|/, 'both reports should be in the list');
+  assert.equal(outcome.empty, 0, 'the new report should be empty');
+  assert.equal(outcome.back, outcome.first, 'the first report should be back');
 });
