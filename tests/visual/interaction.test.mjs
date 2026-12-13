@@ -106,6 +106,35 @@ async function dragFieldOntoSlot(browser, field, slot) {
 }
 
 /**
+ * Opens a file of the reader's own, with a name and a text of their own.
+ *
+ * A test that opens two files with the same name needs the second one to
+ * be a different file, so the name and the text are both given.
+ */
+async function openNamedFile(browser, name, csv) {
+  await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+  const opened = await browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var csv = ${JSON.stringify(csv)};
+        var file = new File([csv], ${JSON.stringify(name)}, { type: 'text/csv' });
+        var transfer = new DataTransfer();
+        transfer.items.add(file);
+        var input = document.querySelector('input[type="file"]');
+        if (!input) return 'no-input';
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return 'opened';
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+  return opened.success && opened.data?.result === 'opened';
+}
+
+/**
  * Opens a small file, so that the application has fields to work with.
  *
  * The tests are self-contained: the application starts with nothing on the
@@ -1010,4 +1039,107 @@ test('e2e: a file the build cannot read is refused with a reason', async (t) => 
     /XMLHttpRequest|extensions\.duckdb\.org/,
     'the message should not be the engine\'s own words',
   );
+});
+test('e2e: taking a change back does not empty the report', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const before = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    await browser.runJson(['click', '[data-testid="undo"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 600); })']);
+    const after = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    // The report is written down a moment after it changes, so the write
+    // is waited for before the page is read back.
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 900); })']);
+    await browser.runJson(['reload'], { allowFailure: true });
+    await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const restored = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    return {
+      before: before.data?.result,
+      after: after.data?.result,
+      restored: restored.data?.result,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.match(outcome.before ?? '', /1 visual/);
+  assert.match(
+    outcome.after ?? '',
+    /1 visual/,
+    'taking a change back emptied the report',
+  );
+  assert.match(
+    outcome.restored ?? '',
+    /1 visual/,
+    'the empty report was written down and survived the reload',
+  );
+});
+test('e2e: a file that is read again under the same name replaces the old one', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openNamedFile(browser, 'same.csv', 'Alpha,Beta\none,1\ntwo,2\n'))) {
+      return { skipped: true };
+    }
+    await openReportRail(browser);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1200); })']);
+    // A second file with the same name and different columns is read.
+    if (
+      !(await openNamedFile(browser, 'same.csv', 'Gamma,Delta\nthree,3\nfour,4\n'))
+    ) {
+      return { skipped: true };
+    }
+    await openReportRail(browser);
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1500); })']);
+    const fields = await browser.runJson(
+      [
+        'eval',
+        `Array.from(document.querySelectorAll('[data-testid="field-item"]')).map(function (node) { return node.getAttribute('data-field'); }).join(',')`,
+      ],
+      { allowFailure: true },
+    );
+    const status = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    const errors = await browser.runJson(
+      [
+        'eval',
+        `Array.from(document.querySelectorAll('[data-testid="visual-state"]')).map(function (node) { return node.textContent; }).join(' | ')`,
+      ],
+      { allowFailure: true },
+    );
+    return {
+      fields: fields.data?.result,
+      status: status.data?.result,
+      errors: errors.data?.result,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.match(outcome.fields ?? '', /same\.Gamma/);
+  assert.match(outcome.fields ?? '', /same\.Delta/);
+  assert.doesNotMatch(
+    outcome.fields ?? '',
+    /same\.Alpha/,
+    'the fields of the file that was read before are still offered',
+  );
+  assert.doesNotMatch(
+    outcome.errors ?? '',
+    /Binder Error|not found in FROM clause/,
+    'the visual still reads a column the engine no longer has',
+  );
+  assert.match(outcome.status ?? '', /visual/);
 });
