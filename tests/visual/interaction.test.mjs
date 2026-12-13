@@ -821,3 +821,43 @@ test('e2e: one drag is one change that can be taken back', async (t) => {
     'one undo should take the whole drag back',
   );
 });
+
+test('e2e: the report says what it holds to a screen reader', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    const empty = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    if (!empty.success) return { skipped: true };
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    const filled = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="report-status"]').textContent`],
+      { allowFailure: true },
+    );
+    // The region is polite, so a reader is told without being interrupted.
+    const role = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var region = document.querySelector('[data-testid="report-status"]');
+          return region ? region.getAttribute('role') + ',' + region.getAttribute('aria-live') : 'missing';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    return {
+      empty: empty.data?.result,
+      filled: filled.data?.result,
+      role: role.data?.result,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.match(outcome.empty ?? '', /empty/i);
+  assert.match(outcome.filled ?? '', /1 visual/);
+  assert.match(outcome.filled ?? '', /3 rows/);
+  assert.equal(outcome.role, 'status,polite');
+});

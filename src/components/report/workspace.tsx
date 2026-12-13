@@ -318,6 +318,38 @@ export function Workspace() {
     };
   }, [model, visuals, sources, filters]);
 
+  /**
+   * What the report holds, said out loud.
+   *
+   * A reader who cannot see the canvas still needs to know how many
+   * visuals there are, how many rows the tables hold, and which filters
+   * are narrowing them.
+   */
+  const statusText = useMemo(() => {
+    const tables = model?.tables ?? [];
+    if (tables.length === 0) return "The report is empty.";
+    const rows = tables.reduce(
+      (total, table) => total + (rowCounts[table.name] ?? 0),
+      0,
+    );
+    const parts = [
+      `${visuals.length} ${visuals.length === 1 ? "visual" : "visuals"}`,
+      `${rows} ${rows === 1 ? "row" : "rows"}`,
+    ];
+    if (filters.length > 0) {
+      parts.push(
+        `${filters.length} ${filters.length === 1 ? "filter" : "filters"}`,
+      );
+    }
+    const selected = visuals.find((visual) => visual.id === selectedId);
+    if (selected) {
+      parts.push(
+        `${selected.spec.title ?? selected.spec.type} is selected`,
+      );
+    }
+    return parts.join(". ") + ".";
+  }, [model, visuals, rowCounts, filters, selectedId]);
+
   // A change is recorded when the report changes. The result of running
   // the queries is not a change the user made, and it does not count as
   // one: the report is compared through what it says, and running a query
@@ -1242,6 +1274,23 @@ export function Workspace() {
             {error}
           </p>
         ) : null}
+
+        {/*
+         * What the report holds, said out loud.
+         *
+         * A reader who cannot see the canvas still needs to know how many
+         * visuals there are, how many rows the tables hold, and which
+         * filters are narrowing them. The region is polite, so it waits
+         * for a pause rather than interrupting.
+         */}
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="report-status"
+          className="sr-only"
+        >
+          {statusText}
+        </p>
 
         {install.canInstall ? (
           <Button
