@@ -58,6 +58,25 @@ server {
         try_files $uri $uri/ $uri/index.html =404;
     }
 
+    # The engine bundle is a JavaScript module, and a browser refuses to
+    # import a module that is served with the wrong type. nginx does not
+    # know the .mjs extension, so the type is given here rather than by
+    # replacing the whole type table, which would change the type of every
+    # other file as well.
+    location ~* \.mjs$ {
+        default_type application/javascript;
+        try_files $uri =404;
+    }
+
+    # The web manifest is read by the browser to install the application.
+    # nginx does not know the .webmanifest extension either, and a manifest
+    # that is served with the wrong type is refused, which would leave the
+    # application uninstallable.
+    location ~* \.webmanifest$ {
+        default_type application/manifest+json;
+        try_files $uri =404;
+    }
+
     # Fingerprinted assets are immutable and can be cached indefinitely.
     location /_next/static/ {
         expires 1y;

@@ -61,6 +61,26 @@ jobs:
         run: node .github/scripts/licence-guard.mjs out
 
       # ---------------------------------------------------------------------
+      # CONTAINER CHECK
+      # The container serves the export through nginx, and nginx has its own
+      # rules about file types. Two files matter:
+      #
+      #   - the engine bundle, which is a JavaScript module. A browser
+      #     refuses to import a module that is served with the wrong type,
+      #     and the application then cannot read any file at all;
+      #   - the web manifest, which the browser reads to install the
+      #     application. A manifest with the wrong type leaves the
+      #     application uninstallable.
+      #
+      # Both failures are silent in the build and fatal in the use, so the
+      # image is built and checked here.
+      # ---------------------------------------------------------------------
+      - name: Build the container image
+        run: docker build --tag opendv:ci-check .
+      - name: Container check - the application is served with the right types
+        run: node .github/scripts/container-check.mjs
+
+      # ---------------------------------------------------------------------
       # PIN GUARD
       # Two failure modes this catches:
       #   1. a version RANGE in package.json (^, ~, latest, *) - the caret
