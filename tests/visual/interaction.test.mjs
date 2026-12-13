@@ -966,3 +966,48 @@ test('e2e: a JSON file opens like a CSV file does', async (t) => {
   assert.ok(outcome.fields >= 2, 'the columns of the JSON file should be listed');
   assert.ok(outcome.charts > 0, 'the visual should be drawn');
 });
+
+test('e2e: a file the build cannot read is refused with a reason', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    await browser.runJson(['click', '[data-testid="rail-data"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+    const opened = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var bytes = Uint8Array.from(atob('UEF4'), function (character) {
+            return character.charCodeAt(0);
+          });
+          var file = new File([bytes], 'sample.parquet', { type: 'application/octet-stream' });
+          var transfer = new DataTransfer();
+          transfer.items.add(file);
+          var input = document.querySelector('input[type="file"]');
+          if (!input) return 'no-input';
+          input.files = transfer.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'opened';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    if (!opened.success || opened.data?.result !== 'opened') return { skipped: true };
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 1200); })']);
+    const error = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="workspace-error"]').textContent`],
+      { allowFailure: true },
+    );
+    return { message: error.data?.result };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  // The message says what the reader can do, not what went wrong inside.
+  assert.match(outcome.message ?? '', /Parquet/);
+  assert.match(outcome.message ?? '', /CSV or JSON/);
+  assert.doesNotMatch(
+    outcome.message ?? '',
+    /XMLHttpRequest|extensions\.duckdb\.org/,
+    'the message should not be the engine\'s own words',
+  );
+});

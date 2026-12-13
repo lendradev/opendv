@@ -56,6 +56,15 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
         for (const file of files) {
           const kind = fileKind(file.name);
           const name = tableName(file.name.replace(/\.[^.]+$/, ""));
+          if (kind === "parquet") {
+            // The engine reads a Parquet file through an extension that is
+            // fetched from another host, and this application makes no
+            // connection to any host but its own. The reader is told so,
+            // rather than being shown a failed request.
+            throw new Error(
+              `The file "${file.name}" is a Parquet file, and this build cannot read one: the reader it needs is fetched from another host, and this application makes no connection to any host but its own. Open the file as CSV or JSON instead.`,
+            );
+          }
           if (kind === "json") {
             // The engine would read a JSON file through an extension that
             // is fetched from another host, and this application makes no
@@ -147,6 +156,7 @@ export function DataSource({ onLoaded, onError }: DataSourceProps) {
  */
 export function fileKind(fileName: string): SourceKind {
   const extension = fileName.toLowerCase().split(".").pop() ?? "";
+  if (extension === "parquet") return "parquet";
   if (extension === "json" || extension === "ndjson" || extension === "jsonl") {
     return "json";
   }

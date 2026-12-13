@@ -16,7 +16,7 @@ import type { VisualSpec } from "@/lib/visual/spec";
 import type { ReportFilter } from "@/lib/report/filters";
 
 /** The shape of file a table was made from. */
-export type SourceKind = "csv" | "json";
+export type SourceKind = "csv" | "json" | "parquet";
 
 /**
  * A file that was opened, kept so that it can be read again.

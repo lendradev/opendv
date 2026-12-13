@@ -46,6 +46,10 @@ keys, is read as a table. A JSON file that is not of that shape is refused
 with a message that says so, rather than being turned into something that
 looks like a table.
 
+A Parquet file cannot be read by this build. The reader it needs is
+fetched from another host, and this application makes no connection to any
+host but its own. Opening one says so and says what to do instead.
+
 The file is read in the browser tab. It is never sent anywhere.
 
 The first file you open starts the analysis engine, which downloads about
