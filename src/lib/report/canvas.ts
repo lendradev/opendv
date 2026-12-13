@@ -12,6 +12,57 @@ import type { Model, ColumnType } from "@/src/engine/model";
 import type { FieldDescriptor, VisualSpec } from "@/lib/visual/spec";
 import { qualifiedName } from "@/lib/visual/spec";
 
+/** The number of columns on the canvas grid. */
+export const GRID_COLUMNS = 6;
+
+/** What a visual needs to know about the canvas to sit on it. */
+export interface Placement {
+  column: number;
+  row: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Finds a place on the grid where a visual does not cover another one.
+ *
+ * The place has to be free for the whole of the visual, not for one cell
+ * of it: a visual that starts where another one ends still covers it, and
+ * the chart underneath cannot be read.
+ *
+ * The first free place is used, so the canvas fills up in the order the
+ * visuals were added.
+ */
+export function nextFreeSpot(
+  visuals: Placement[],
+  width: number,
+  height: number,
+): { column: number; row: number } {
+  const taken = new Set<string>();
+  for (const visual of visuals) {
+    for (let column = visual.column; column < visual.column + visual.width; column += 1) {
+      for (let row = visual.row; row < visual.row + visual.height; row += 1) {
+        taken.add(`${column}:${row}`);
+      }
+    }
+  }
+  for (let row = 1; row < 100; row += 1) {
+    for (let column = 1; column + width - 1 <= GRID_COLUMNS; column += 1) {
+      let free = true;
+      for (let offset = 0; offset < width && free; offset += 1) {
+        for (let line = 0; line < height; line += 1) {
+          if (taken.has(`${column + offset}:${row + line}`)) {
+            free = false;
+            break;
+          }
+        }
+      }
+      if (free) return { column, row };
+    }
+  }
+  return { column: 1, row: 1 };
+}
+
 /**
  * Puts the model back in step with the files that were read.
  *

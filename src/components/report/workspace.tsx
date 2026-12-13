@@ -42,7 +42,11 @@ import {
   type ReportLibrary,
 } from "@/lib/report/library";
 import { History, type ReportState } from "@/lib/report/history";
-import { bindingsWithout, reconcileModel } from "@/lib/report/canvas";
+import {
+  bindingsWithout,
+  nextFreeSpot,
+  reconcileModel,
+} from "@/lib/report/canvas";
 import {
   toFilterContext,
   type ReportFilter,
@@ -933,7 +937,7 @@ export function Workspace() {
         }
 
         // The visual goes into the first place on the grid that is free.
-        const position = { column: 1, row: 1 };
+        const position = nextFreeSpot(current, 3, 2);
         const added: CanvasVisual = {
           id: `visual-${type}-${Date.now()}`,
           spec: {
