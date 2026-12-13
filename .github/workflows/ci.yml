@@ -36,6 +36,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # ---------------------------------------------------------------------
+      # ADVISORY GATE
+      # A dependency with a known vulnerability must not reach a release.
+      # The audit reads the committed lockfile, so it says what a deployment
+      # would actually install, and a high or critical advisory fails the
+      # build rather than being a warning somebody scrolls past.
+      # ---------------------------------------------------------------------
+      - name: Advisory gate - no known high or critical vulnerability
+        run: npm audit --audit-level=high --package-lock-only
+
       - name: Type check
         run: npm run typecheck
 
