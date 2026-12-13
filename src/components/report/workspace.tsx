@@ -324,6 +324,16 @@ export function Workspace() {
     canUndo: false,
     canRedo: false,
   });
+  /**
+   * Which report is being read into the screen.
+   *
+   * Reading a report takes a moment, because the files have to be read
+   * back into the engine. A reader who moves to another report while that
+   * is going on must not be shown the report they left, so every read
+   * takes a number and only the read that is the current one is allowed
+   * to put anything on the screen.
+   */
+  const opening = React.useRef(0);
 
   /** Records a change the user made. */
   const record = React.useCallback(() => {
@@ -833,6 +843,12 @@ export function Workspace() {
       setLibrary(next);
       setReportId(id);
       void saveLibrary(next);
+      // A report that is being read is not wanted any more. The number is
+      // taken before the report is read, so that a read that is still
+      // going on for the report the reader left cannot put that report
+      // back on the screen.
+      opening.current += 1;
+      const token = opening.current;
       history.current = new History();
       setHistoryState({ canUndo: false, canRedo: false });
       setModel(null);
@@ -845,7 +861,7 @@ export function Workspace() {
       setFilters([]);
       setError(null);
       if (target.report) {
-        void openReport(target.report, () => false, {
+        void openReport(target.report, () => opening.current !== token, {
           setModel,
           setSources,
           setFilters,
@@ -884,6 +900,8 @@ export function Workspace() {
     setLibrary(next);
     setReportId(id);
     void saveLibrary(next);
+    // A report that is being read is not wanted any more.
+    opening.current += 1;
     history.current = new History();
     setHistoryState({ canUndo: false, canRedo: false });
     setModel(null);
@@ -1272,16 +1290,24 @@ export function Workspace() {
       setLibrary(stored);
       setReportId(current.id);
       if (!current.report) return;
-      await openReport(current.report, () => cancelled, {
-        setModel,
-        setSources,
-        setFilters,
-        setVisuals,
-        setSelectedId,
-        setFields,
-        setRowCounts,
-        setFileName,
-      });
+      // The read takes a number of its own, so that a report the reader
+      // opens while this one is still being read wins over it.
+      opening.current += 1;
+      const token = opening.current;
+      await openReport(
+        current.report,
+        () => cancelled || opening.current !== token,
+        {
+          setModel,
+          setSources,
+          setFilters,
+          setVisuals,
+          setSelectedId,
+          setFields,
+          setRowCounts,
+          setFileName,
+        },
+      );
     })();
     return () => {
       cancelled = true;
