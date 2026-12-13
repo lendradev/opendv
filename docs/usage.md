@@ -94,6 +94,21 @@ away: a column of text goes on the axis and a number goes on the value.
 To remove a visual, select it and use the bin button on the card, or the
 **Remove** button in the toolbar.
 
+## Arranging the canvas
+
+The canvas is a grid, and a report can be laid out on it.
+
+- **Move a visual.** Press the grip in the top right of its card and drag.
+- **Resize a visual.** Select it and drag the handle in its bottom right
+  corner. A visual is at least two cells wide and two cells tall.
+- **Move it with the keyboard.** Select the visual and press the arrow
+  keys. The arrow keys move the selected visual one cell at a time.
+- **Remove the selection.** Click the empty canvas.
+
+A visual that is dropped on top of another one pushes the other one down,
+so two charts never hide each other. The place a visual takes is kept with
+the report, so it is still there when you come back.
+
 ## Taking a change back
 
 Every change to a report can be taken back, and a change taken back can be
@@ -104,7 +119,8 @@ made again.
 - The undo and redo buttons in the header do the same thing, and they are
   greyed out when there is nothing to take back or to make again.
 
-Running a query is not a change, so it does not fill the history.
+Running a query is not a change, so it does not fill the history. Moving or
+resizing a visual is a change, so it can be taken back like any other.
 
 ## Your report is kept
 
