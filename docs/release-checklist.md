@@ -17,6 +17,10 @@ blocker, not a note.
 - [ ] No dependency in the lockfile points at a prerelease tag.
 - [ ] The bundle size is measured, not assumed, and recorded in the release
       notes.
+- [ ] The tool that drives the browser tests is the version the repository
+      asks for, and the browser it drives is the version that tool fetches.
+      The browser is not part of the lockfile, so it is not covered by the
+      audit, and a change in it changes what the visual tests prove.
 
 ## Performance
 
