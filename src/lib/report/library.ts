@@ -27,6 +27,20 @@ export interface ReportEntry {
    * A report that has no file open yet holds nothing, and says so.
    */
   report: StoredReport | null;
+  /**
+   * Whether the report has been named after a file yet.
+   *
+   * A report that is named by hand keeps its name, and a report that is
+   * named after the file it was made from is named once.
+   */
+  named: boolean;
+  /**
+   * The name of the file the report was made from.
+   *
+   * The report is named after it, so the name is remembered with the
+   * report rather than worked out again.
+   */
+  fileName: string | null;
 }
 
 /** What is written down: the reports, and the one that was open last. */
@@ -140,7 +154,16 @@ export async function loadLibrary(): Promise<ReportLibrary> {
       },
     );
     if (!library || !Array.isArray(library.entries)) return EMPTY_LIBRARY;
-    return library;
+    // A library written before reports were named after their file has no
+    // flag, and such a report may still be named.
+    return {
+      entries: library.entries.map((entry) => ({
+        ...entry,
+        named: entry.named ?? false,
+        fileName: entry.fileName ?? null,
+      })),
+      currentId: library.currentId ?? null,
+    };
   } finally {
     database.close();
   }

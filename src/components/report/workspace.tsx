@@ -177,6 +177,7 @@ async function openReport(
     setSelectedId: (id: string | null) => void;
     setFields: (fields: FieldDescriptor[]) => void;
     setRowCounts: (counts: Record<string, number>) => void;
+    setFileName: (name: string | null) => void;
   },
 ): Promise<void> {
   try {
@@ -192,6 +193,11 @@ async function openReport(
   setters.setModel(report.model);
   setters.setSources(report.sources);
   setters.setFilters(report.filters ?? []);
+  setters.setFileName(
+    report.sources && Object.keys(report.sources).length > 0
+      ? Object.keys(report.sources)[0]
+      : null,
+  );
   setters.setVisuals(
     report.visuals.map((visual) => ({
       ...visual,
@@ -246,6 +252,13 @@ export function Workspace() {
   const [pendingField, setPendingField] = useState<string | null>(null);
   /** The text of each file that was opened, by table name. */
   const [sources, setSources] = useState<Record<string, string>>({});
+  /**
+   * The name of the file the report was made from.
+   *
+   * The report is named after it, so the name is kept beside the report
+   * rather than worked out again every time the report is written down.
+   */
+  const [fileName, setFileName] = useState<string | null>(null);
   /** The filters the reader has set on the report. */
   const [filters, setFilters] = useState<ReportFilter[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -540,6 +553,10 @@ export function Workspace() {
           ...current,
           ...Object.fromEntries(tables.map((table) => [table.name, table.text])),
         }));
+        // The report is named after the file it was made from. The name is
+        // remembered with the report, so that a report that is written
+        // down and read back later keeps the name the reader knows it by.
+        setFileName(tables[0].name);
         const loadedFields = loaded.flatMap((table) =>
           table.columns.map((column) => ({
             name: column.name,
@@ -561,23 +578,6 @@ export function Workspace() {
               ],
         );
         setError(null);
-
-        // A report is named after the file it was made from, because that
-        // is what the reader will recognise it by. The name is only set
-        // when the report is still empty, so that a report keeps the name
-        // it was given.
-        setLibrary((current) => {
-          if (!reportId) return current;
-          const entries = current.entries.map((entry) =>
-            entry.id === reportId && entry.report === null
-              ? {
-                  ...entry,
-                  name: defaultReportName(current.entries, tables[0].name),
-                }
-              : entry,
-          );
-          return { ...current, entries };
-        });
 
         // The mock visuals describe a table that does not exist yet, so the
         // canvas is replaced with one visual bound to the real fields. A
@@ -791,6 +791,7 @@ export function Workspace() {
       setVisuals([]);
       setFields([]);
       setSources({});
+      setFileName(null);
       setRowCounts({});
       setSelectedId(null);
       setFilters([]);
@@ -804,6 +805,7 @@ export function Workspace() {
           setSelectedId,
           setFields,
           setRowCounts,
+          setFileName,
         });
       }
     },
@@ -827,6 +829,8 @@ export function Workspace() {
       id,
       name: defaultReportName(entries),
       report: null,
+      named: false,
+      fileName: null,
     });
     const next: ReportLibrary = { entries, currentId: id };
     setLibrary(next);
@@ -838,6 +842,7 @@ export function Workspace() {
     setVisuals([]);
     setFields([]);
     setSources({});
+    setFileName(null);
     setRowCounts({});
     setSelectedId(null);
     setFilters([]);
@@ -1143,28 +1148,58 @@ export function Workspace() {
    * The report that is open is written into the library under its own id,
    * and the library itself is written down, so that several reports can be
    * kept side by side.
+   *
+   * The library is only replaced when something in it actually changed.
+   * Replacing it with an equal copy would make this effect run again, and
+   * the page would write the report down for as long as it was open.
    */
   React.useEffect(() => {
     if (!reportId) return;
     const timer = setTimeout(() => {
-      void (async () => {
-        const next: ReportLibrary = {
-          entries: library.entries.map((entry) =>
-            entry.id === reportId && currentReport
-              ? { ...entry, report: currentReport }
-              : entry,
-          ),
-          currentId: reportId,
-        };
-        setLibrary(next);
-        await saveLibrary(next);
-      })().catch(() => {
-        // A report that cannot be written down is not a reason to stop
-        // working; the user is told by the storage being unavailable.
+      setLibrary((current) => {
+        const entries = current.entries.map((entry) => {
+          if (entry.id !== reportId) return entry;
+          // A report is named after the file it was made from, because that
+          // is what the reader will recognise it by. The name is only set
+          // once, so that a report keeps the name it was given.
+          //
+          // A report written down before the file name was kept with it
+          // has no name of its own, so the name of its first table is used
+          // instead.
+          const source =
+            fileName ??
+            (entry.report ? Object.keys(entry.report.sources)[0] : undefined);
+          if (!entry.named && source) {
+            return {
+              ...entry,
+              name: defaultReportName(
+                current.entries.filter((other) => other.id !== entry.id),
+                source,
+              ),
+              named: true,
+              fileName: entry.fileName ?? source,
+              report: currentReport ?? entry.report,
+            };
+          }
+          return entry.report && entry.report !== currentReport
+            ? { ...entry, report: currentReport }
+            : entry;
+        });
+        const unchanged =
+          entries.length === current.entries.length &&
+          entries.every((entry, index) => entry === current.entries[index]);
+        const next = unchanged ? current : { entries, currentId: reportId };
+        if (!unchanged) {
+          void saveLibrary(next).catch(() => {
+            // A report that cannot be written down is not a reason to stop
+            // working; the user is told by the storage being unavailable.
+          });
+        }
+        return next;
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [reportId, currentReport, library.entries]);
+  }, [reportId, currentReport, fileName, library.entries]);
 
   // The reports of the last visit are read back when the page opens.
   React.useEffect(() => {
@@ -1176,7 +1211,9 @@ export function Workspace() {
         // The reader has no report yet, so one is made for them. It is
         // empty until they open a file in it.
         const id = makeReportId();
-        const entries = [{ id, name: "Report", report: null }];
+        const entries = [
+          { id, name: "Report", report: null, named: false, fileName: null },
+        ];
         setLibrary({ entries, currentId: id });
         setReportId(id);
         return;
@@ -1195,6 +1232,7 @@ export function Workspace() {
         setSelectedId,
         setFields,
         setRowCounts,
+        setFileName,
       });
     })();
     return () => {

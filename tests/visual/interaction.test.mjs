@@ -35,16 +35,21 @@ async function withApplication(fn) {
     env: pinnedEnv(config),
   });
   try {
+    // The stored reports are cleared on a plain page of the same origin.
+    // The application itself holds the database open, and a delete that is
+    // asked for while it holds it is blocked and never finishes. A blank
+    // page is no good either: it has no origin, so it has no access to the
+    // database at all.
     await browser.run(
-      ['--args', `--lang=${config.locale},--accept-lang=${config.locale}`, 'open', 'about:blank'],
+      [
+        '--args',
+        `--lang=${config.locale},--accept-lang=${config.locale}`,
+        'open',
+        `${new URL(BASE_URL).origin}/index.txt`,
+      ],
       { allowFailure: true },
     );
-    const opened = await browser.runJson(['open', BASE_URL], { allowFailure: true });
-    if (!opened.success) return null;
-    await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
-    // A report that a previous run left behind would decide what this run
-    // sees, so the stored report is cleared before the test starts.
-    await browser.runJson(
+    const cleared = await browser.runJson(
       [
         'eval',
         `new Promise(function (resolve) {
@@ -56,7 +61,9 @@ async function withApplication(fn) {
       ],
       { allowFailure: true },
     );
-    await browser.runJson(['reload'], { allowFailure: true });
+    if (!cleared.success) return null;
+    const opened = await browser.runJson(['open', BASE_URL], { allowFailure: true });
+    if (!opened.success) return null;
     await browser.runJson(['wait', '--load', 'domcontentloaded'], { allowFailure: true });
     return await fn(browser);
   } finally {
@@ -860,4 +867,47 @@ test('e2e: the report says what it holds to a screen reader', async (t) => {
   assert.match(outcome.filled ?? '', /1 visual/);
   assert.match(outcome.filled ?? '', /3 rows/);
   assert.equal(outcome.role, 'status,polite');
+});
+
+test('e2e: a report is named after the file it was made from', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    if (!(await openSample(browser))) return { skipped: true };
+    await openReportRail(browser);
+    // The name is set when the report is written down, which happens a
+    // moment after the file is opened.
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 800); })']);
+    // The file is named sample.csv, so the report is named sample.
+    const named = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var select = document.querySelector('[data-testid="report-switcher"]');
+          if (!select) return 'missing';
+          return select.options[select.selectedIndex].textContent;
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    // The name survives a reload.
+    await browser.runJson(['reload'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 2500); })']);
+    const after = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var select = document.querySelector('[data-testid="report-switcher"]');
+          if (!select) return 'missing';
+          return select.options[select.selectedIndex].textContent;
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    return { named: named.data?.result, after: after.data?.result };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  assert.equal(outcome.named, 'sample', 'the report should be named after the file');
+  assert.equal(outcome.after, 'sample', 'the name should survive a reload');
 });
