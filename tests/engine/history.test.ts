@@ -129,3 +129,20 @@ test('the history does not grow for ever', () => {
   }
   assert.ok(taken <= 50, `the history should be bounded, took ${taken} steps`);
 });
+test('a report that holds nothing is not a step that can be taken back', () => {
+  // A page that opens reads its report back asynchronously, so the first
+  // thing it records is a report that holds nothing. A step back to that
+  // empties the report and writes the emptiness down, so it is never
+  // recorded.
+  const history = new History();
+  history.record({ ...stateWith('Amount'), model: null });
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), false);
+});
+test('a step back from a report that was read does not empty it', () => {
+  const history = new History();
+  history.record({ ...stateWith('Amount'), model: null });
+  history.record(stateWith('Amount'));
+  assert.equal(history.canUndo(), false, 'the empty state must not be a step');
+  assert.equal(history.undo(), null);
+});

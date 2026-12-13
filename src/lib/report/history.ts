@@ -61,8 +61,16 @@ export class History {
    * A change that leaves the report as it was is not recorded, so that
    * taking it back and making it again does not fill the history with
    * steps that do nothing.
+   *
+   * A report that holds no model is not a step. A page that opens reads
+   * its report back asynchronously, so the first thing it records is a
+   * report that holds nothing - and a step back to that empties the
+   * report and writes the emptiness down. Such a state is never recorded,
+   * so the history starts at the first report that actually holds
+   * something.
    */
   record(state: ReportState): void {
+    if (!state.model) return;
     if (this.present && sameState(this.present, state)) return;
     if (this.present) {
       this.past.push(this.present);
