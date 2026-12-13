@@ -8,7 +8,7 @@
 // selection.
 
 import * as React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   LineChart,
@@ -173,7 +173,14 @@ interface VisualCardProps {
   cellWidth: number;
 }
 
-function VisualCard({
+/**
+ * One visual on the canvas.
+ *
+ * The card is memoised, because selecting a visual redraws the canvas and
+ * every card on it would otherwise be drawn again. A card that is not
+ * selected has not changed, so it does not need to be.
+ */
+const VisualCard = memo(function VisualCard({
   visual,
   selected,
   onSelect,
@@ -436,7 +443,7 @@ function VisualCard({
       ) : null}
     </div>
   );
-}
+});
 
 function VisualBody({ visual }: { visual: CanvasVisual }) {
   if (visual.state.kind !== "ready") {

@@ -10,7 +10,7 @@
 // without the chart knowing that themes exist.
 
 import * as React from "react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import * as echarts from "echarts/core";
 import { BarChart, LineChart, PieChart } from "echarts/charts";
 import {
@@ -266,7 +266,14 @@ function buildOption(
   };
 }
 
-export function Chart({ type, data, chartId }: ChartProps) {
+/**
+ * The chart itself.
+ *
+ * The chart is memoised, because selecting a visual redraws the canvas and
+ * every chart on it would otherwise be repainted. A chart that is not
+ * selected does not change, so it does not need to be drawn again.
+ */
+export const Chart = memo(function Chart({ type, data, chartId }: ChartProps) {
   const container = useRef<HTMLDivElement | null>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const [themeRevision, setThemeRevision] = useState(0);
@@ -314,7 +321,7 @@ export function Chart({ type, data, chartId }: ChartProps) {
       aria-label={describeChart(type, data)}
     />
   );
-}
+});
 
 /** Writes a number the way an axis tick should: 0, 12K, 4.2M. */
 function compactNumber(value: number): string {
