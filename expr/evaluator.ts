@@ -37,6 +37,8 @@
 
 import type { Node } from './ast';
 import { describeNode } from './ast';
+import { tokenize } from './lexer';
+import { FIRST_YEAR, LAST_YEAR, isPossibleYear } from './calendar';
 import {
   circularReference,
   contextError,
@@ -62,6 +64,16 @@ import {
   type Value,
   valuesEqual,
 } from './value';
+import {
+  addToDate,
+  daysInMonth,
+  diffDates,
+  parseTimeInterval,
+  quarterOfMonth,
+  TIME_INTERVALS,
+  type TimeInterval,
+  weekdayOf,
+} from './time';
 
 export type EvalResult = Value | ExprError;
 
@@ -231,10 +243,19 @@ export function resolveMeasureOrder(measures: MeasureLike[]): string[] {
   return ordered;
 }
 
-/** Collects identifiers from an expression, ignoring keywords and functions. */
+/**
+ * Collects identifiers from an expression, ignoring keywords and functions.
+ *
+ * A word inside a string literal is not a name. The interval of a DATEADD is
+ * written in text, and reading it as a name would make a measure called
+ * "month" look like something the formula refers to.
+ */
 export function collectIdentifiers(source: string): string[] {
   const names: string[] = [];
   const pattern = /[A-Za-z_][A-Za-z0-9_]*/g;
+  // The string literals are found once, and not for every name: the
+  // expression is lexed once here, and the names are read out of it.
+  const literals = stringLiterals(source);
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(source)) !== null) {
     const name = match[0];
@@ -242,9 +263,40 @@ export function collectIdentifiers(source: string): string[] {
     const after = source[match.index + name.length];
     if (after === '(') continue;
     if (KEYWORDS.has(name.toLowerCase())) continue;
+    if (insideLiteral(literals, match.index)) continue;
     names.push(name);
   }
   return names;
+}
+
+/** The places a string literal covers, by its start and its end. */
+interface Literal {
+  start: number;
+  end: number;
+}
+
+/**
+ * The string literals of an expression.
+ *
+ * The literals are found from the tokens of the expression, so that an
+ * escaped quote does not end one.
+ */
+function stringLiterals(source: string): Literal[] {
+  const lex = tokenize(source);
+  const literals: Literal[] = [];
+  for (const token of lex.tokens) {
+    if (token.type !== 'string') continue;
+    literals.push({ start: token.start, end: token.end });
+  }
+  return literals;
+}
+
+/** Whether an offset falls inside a string literal. */
+function insideLiteral(literals: Literal[], offset: number): boolean {
+  for (const literal of literals) {
+    if (offset >= literal.start && offset < literal.end) return true;
+  }
+  return false;
 }
 
 const KEYWORDS = new Set([
@@ -840,16 +892,238 @@ function evaluateCall(
       return evaluateRelated(table, column, context);
     }
 
-    case 'DATEADD':
-    case 'DATEDIFF':
-      return invalidArgument(
-        `${upper}() belongs to time intelligence, which is not part of this version.`,
-        name,
-      );
+    case 'YEAR':
+    case 'MONTH':
+    case 'DAY':
+    case 'QUARTER':
+    case 'WEEKDAY': {
+      if (args.length !== 1) {
+        return invalidArgument(
+          `${upper}() takes exactly one argument, got ${args.length}.`,
+          name,
+        );
+      }
+      return evaluateDatePart(upper, args[0], context);
+    }
+
+    case 'DATEADD': {
+      if (args.length !== 3) {
+        return invalidArgument(
+          `DATEADD() takes exactly three arguments, got ${args.length}.`,
+          name,
+        );
+      }
+      return evaluateDateAdd(args[0], args[1], args[2], context);
+    }
+
+    case 'DATEDIFF': {
+      if (args.length !== 3) {
+        return invalidArgument(
+          `DATEDIFF() takes exactly three arguments, got ${args.length}.`,
+          name,
+        );
+      }
+      return evaluateDateDiff(args[0], args[1], args[2], context);
+    }
+
+    case 'DATETIME': {
+      if (args.length !== 3) {
+        return invalidArgument(
+          `DATETIME() takes exactly three arguments, got ${args.length}.`,
+          name,
+        );
+      }
+      return evaluateDateTime(args[0], args[1], args[2], context);
+    }
 
     default:
       return unknownName(name, name);
   }
+}
+
+/**
+ * Reads one part of a date.
+ *
+ * The date has to be a date: a number has no calendar to be read against.
+ */
+function evaluateDatePart(
+  part: 'YEAR' | 'MONTH' | 'DAY' | 'QUARTER' | 'WEEKDAY',
+  arg: Node,
+  context: EvalContext,
+): EvalResult {
+  const value = asScalar(evaluate(arg, context));
+  if (isError(value)) return value;
+  if (isBlank(value)) return BLANK;
+  if (!isDate(value)) {
+    return typeMismatch(
+      `${part}() needs a date but got ${describeValue(value)}.`,
+      part,
+    );
+  }
+  switch (part) {
+    case 'YEAR':
+      return value.year;
+    case 'MONTH':
+      return value.month;
+    case 'DAY':
+      return value.day;
+    case 'QUARTER':
+      return quarterOfMonth(value.month);
+    case 'WEEKDAY':
+      return weekdayOf(value);
+  }
+}
+
+/** What reading an interval can produce: the interval, or the reason not. */
+type IntervalResult = { interval: TimeInterval; error?: undefined } | { interval?: undefined; error: ExprError };
+
+/**
+ * Reads the interval of a DATEADD or a DATEDIFF.
+ *
+ * The interval is written in text, so a reader can see which interval is
+ * meant rather than having to remember a number. It has to be written in
+ * the formula itself rather than read from a column, because the query that
+ * moves a date has to know which interval it is before it runs.
+ */
+function evaluateIntervalArgument(
+  arg: Node,
+  functionName: string,
+): IntervalResult {
+  if (arg.kind !== 'string') {
+    return {
+      error: typeMismatch(
+        `${functionName}() needs an interval name in text, for example ${functionName}("month", ...).`,
+        functionName,
+      ),
+    };
+  }
+  const interval = parseTimeInterval(arg.value);
+  if (!interval) {
+    return {
+      error: invalidArgument(
+        `"${arg.value}" is not an interval. Use one of ${TIME_INTERVALS.join(', ')}.`,
+        functionName,
+      ),
+    };
+  }
+  return { interval };
+}
+
+/** Moves a date by a number of intervals. */
+function evaluateDateAdd(
+  intervalArg: Node,
+  countArg: Node,
+  dateArg: Node,
+  context: EvalContext,
+): EvalResult {
+  const read = evaluateIntervalArgument(intervalArg, 'DATEADD');
+  if (read.error) return read.error;
+  const interval = read.interval;
+
+  const count = asScalar(evaluate(countArg, context));
+  if (isError(count)) return count;
+  if (isBlank(count)) return BLANK;
+  if (typeof count !== 'number') {
+    return typeMismatch(
+      `DATEADD() needs a number of intervals but got ${describeValue(count)}.`,
+      'DATEADD',
+    );
+  }
+
+  const date = asScalar(evaluate(dateArg, context));
+  if (isError(date)) return date;
+  if (isBlank(date)) return BLANK;
+  if (!isDate(date)) {
+    return typeMismatch(
+      `DATEADD() needs a date to move but got ${describeValue(date)}.`,
+      'DATEADD',
+    );
+  }
+
+  return addToDate(date, interval, Math.trunc(count));
+}
+
+/** Counts the intervals between two dates. */
+function evaluateDateDiff(
+  intervalArg: Node,
+  startArg: Node,
+  endArg: Node,
+  context: EvalContext,
+): EvalResult {
+  const read = evaluateIntervalArgument(intervalArg, 'DATEDIFF');
+  if (read.error) return read.error;
+  const interval = read.interval;
+
+  const start = asScalar(evaluate(startArg, context));
+  if (isError(start)) return start;
+  if (isBlank(start)) return BLANK;
+  if (!isDate(start)) {
+    return typeMismatch(
+      `DATEDIFF() needs a date to count from but got ${describeValue(start)}.`,
+      'DATEDIFF',
+    );
+  }
+
+  const end = asScalar(evaluate(endArg, context));
+  if (isError(end)) return end;
+  if (isBlank(end)) return BLANK;
+  if (!isDate(end)) {
+    return typeMismatch(
+      `DATEDIFF() needs a date to count to but got ${describeValue(end)}.`,
+      'DATEDIFF',
+    );
+  }
+
+  return diffDates(start, end, interval);
+}
+
+/** Builds a date at midnight. */
+function evaluateDateTime(
+  yearArg: Node,
+  monthArg: Node,
+  dayArg: Node,
+  context: EvalContext,
+): EvalResult {
+  const parts: number[] = [];
+  for (const arg of [yearArg, monthArg, dayArg]) {
+    const value = asScalar(evaluate(arg, context));
+    if (isError(value)) return value;
+    if (isBlank(value)) return BLANK;
+    if (typeof value !== 'number') {
+      return typeMismatch(
+        `DATETIME() needs three numbers but got ${describeValue(value)}.`,
+        'DATETIME',
+      );
+    }
+    if (!Number.isInteger(value)) {
+      return invalidArgument(
+        'DATETIME() needs whole numbers for the year, the month and the day.',
+        'DATETIME',
+      );
+    }
+    parts.push(value);
+  }
+
+  const [year, month, day] = parts;
+  if (month < 1 || month > 12) {
+    return invalidArgument(
+      `DATETIME() month must be between 1 and 12, got ${month}.`,
+      'DATETIME',
+    );
+  }
+  if (!isPossibleYear(year)) {
+    return invalidArgument(
+      `DATETIME() year must be between ${FIRST_YEAR} and ${LAST_YEAR}, got ${year}.`,
+      'DATETIME',
+    );
+  }
+  if (day < 1 || day > daysInMonth(year, month)) {
+    return invalidArgument(
+      `DATETIME() day must be between 1 and ${daysInMonth(year, month)}, got ${day}.`,
+      'DATETIME',
+    );
+  }
+  return makeDate(year, month, day);
 }
 
 function evaluateTableArgument(node: Node, context: EvalContext): TableValue | ExprError {

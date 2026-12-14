@@ -32,6 +32,7 @@ const COLUMNS = new Map([
     new Map([
       ['Amount', 'Amount'],
       ['Region', 'Region'],
+      ['OrderDate', 'OrderDate'],
     ]),
   ],
 ]);
@@ -101,4 +102,55 @@ test('an unknown function is refused rather than guessed at', () => {
 
 test('a function called with the wrong number of arguments is refused', () => {
   assert.throws(() => compile('SUM(Sales.Amount, Sales.Region)'), CompileError);
+});
+
+test('a date part becomes the DuckDB function that reads it', () => {
+  assert.equal(compile('YEAR(Sales.OrderDate)'), 'year(CAST("Sales"."OrderDate" AS DATE))');
+  assert.equal(compile('MONTH(Sales.OrderDate)'), 'month(CAST("Sales"."OrderDate" AS DATE))');
+  assert.equal(compile('DAY(Sales.OrderDate)'), 'day(CAST("Sales"."OrderDate" AS DATE))');
+  assert.equal(compile('QUARTER(Sales.OrderDate)'), 'quarter(CAST("Sales"."OrderDate" AS DATE))');
+});
+
+test('the day of the week is counted from Sunday, as the language counts it', () => {
+  // DuckDB counts Sunday as 0 and the language counts it as 1.
+  assert.equal(
+    compile('WEEKDAY(Sales.OrderDate)'),
+    '(dayofweek(CAST("Sales"."OrderDate" AS DATE)) + 1)',
+  );
+});
+
+test('a date is moved by an interval the engine understands', () => {
+  assert.equal(
+    compile('DATEADD("month", 3, Sales.OrderDate)'),
+    'CAST(CAST("Sales"."OrderDate" AS DATE) + to_months(CAST(trunc(3) AS BIGINT)) AS DATE)',
+  );
+  assert.equal(
+    compile('DATEADD("day", 3, Sales.OrderDate)'),
+    'CAST(CAST("Sales"."OrderDate" AS DATE) + to_days(CAST(trunc(3) AS BIGINT)) AS DATE)',
+  );
+});
+
+test('two dates are counted apart by the engine', () => {
+  assert.equal(
+    compile('DATEDIFF("month", Sales.OrderDate, DATE(2024, 1, 1))'),
+    "date_diff('month', CAST(\"Sales\".\"OrderDate\" AS DATE), CAST(DATE '2024-01-01' AS DATE))",
+  );
+});
+
+test('DATETIME builds a date the engine can read', () => {
+  assert.equal(compile('DATETIME(2024, 1, 31)'), 'make_date(CAST(2024 AS BIGINT), CAST(1 AS BIGINT), CAST(31 AS BIGINT))');
+});
+
+test('an interval that is not a literal cannot be translated into SQL', () => {
+  // The query has to know which interval it is before it runs.
+  assert.throws(() => compile('DATEADD(Sales.Region, 3, Sales.OrderDate)'), CompileError);
+});
+
+test('an interval that is not one of the offered names is refused', () => {
+  assert.throws(() => compile('DATEADD("fortnight", 3, Sales.OrderDate)'), CompileError);
+});
+
+test('a power becomes the engine\'s power function', () => {
+  // The engine's "^" is a power, but power() says so in the SQL.
+  assert.equal(compile('Sales.Amount ^ 2'), 'power("Sales"."Amount", 2)');
 });

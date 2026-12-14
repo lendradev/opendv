@@ -8,6 +8,8 @@
 import type { Node, Span } from './ast';
 import { parseError } from './errors';
 import { tokenize, type Token } from './lexer';
+import { daysInMonth } from './time';
+import { FIRST_YEAR, LAST_YEAR, isPossibleYear } from './calendar';
 
 export interface ParseResult {
   ast?: Node;
@@ -134,13 +136,36 @@ class Parser {
   }
 
   private parseMultiplicative(): Node {
-    let left = this.parseUnary();
+    let left = this.parsePower();
     while (this.at('*') || this.at('/') || this.at('%')) {
       const op = this.next().text as '*' | '/' | '%';
-      const right = this.parseUnary();
+      const right = this.parsePower();
       left = {
         kind: 'binary',
         op,
+        left,
+        right,
+        span: this.span(left.span.start, right.span.end),
+      };
+    }
+    return left;
+  }
+
+  /**
+   * The power operator.
+   *
+   * A unary minus binds tighter than the power, so -2 ^ 2 is the square of
+   * -2 and not minus the square of 2. A chain of powers is read from the
+   * left, the way the engine reads it.
+   */
+  private parsePower(): Node {
+    let left = this.parseUnary();
+    while (this.at('^')) {
+      this.next();
+      const right = this.parseUnary();
+      left = {
+        kind: 'binary',
+        op: '^',
         left,
         right,
         span: this.span(left.span.start, right.span.end),
@@ -328,8 +353,19 @@ function dateParts(
   if (m < 1 || m > 12) {
     throw parseError(`DATE() month must be between 1 and 12, got ${m}.`, month.span.start);
   }
-  if (d < 1 || d > 31) {
-    throw parseError(`DATE() day must be between 1 and 31, got ${d}.`, day.span.start);
+  if (!isPossibleYear(y)) {
+    throw parseError(
+      `DATE() year must be between ${FIRST_YEAR} and ${LAST_YEAR}, got ${y}.`,
+      year.span.start,
+    );
+  }
+  // The day has to be a day the month has. A day of 31 in a month of 30
+  // is not a date at all: the engine refuses it, and the evaluator used
+  // to roll it over to the next month, so the same formula meant two
+  // things.
+  const length = daysInMonth(y, m);
+  if (d < 1 || d > length) {
+    throw parseError(`DATE() day must be between 1 and ${length}, got ${d}.`, day.span.start);
   }
   return { year: y, month: m, day: d };
 }

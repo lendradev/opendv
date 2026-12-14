@@ -5,6 +5,8 @@
 // empty string: it means "no value here". The distinction matters because a
 // blank sum is not a zero sum, and a blank string is not an empty string.
 
+import { dateFromDays, daysSinceEpoch } from './calendar';
+
 export interface BlankValue {
   readonly kind: 'blank';
 }
@@ -53,12 +55,12 @@ export function makeDuration(days: number, hours: number, minutes: number): Dura
 
 /** Days since the Unix epoch for a date value. Proleptic Gregorian, UTC. */
 export function dateToEpochDay(date: DateValue): number {
-  return Math.floor(Date.UTC(date.year, date.month - 1, date.day) / 86_400_000);
+  return daysSinceEpoch(date.year, date.month, date.day);
 }
 
 export function epochDayToDate(epochDay: number): DateValue {
-  const d = new Date(epochDay * 86_400_000);
-  return makeDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  const found = dateFromDays(epochDay);
+  return makeDate(found.year, found.month, found.day);
 }
 
 /** Total minutes for a duration value. */
