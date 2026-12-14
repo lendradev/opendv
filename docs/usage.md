@@ -184,8 +184,9 @@ of anything else.
 
 **Arithmetic**
 
-`+`, `-`, `*`, `/` and `%` work as they do in ordinary arithmetic.
-`&` joins two pieces of text. A parenthesised group is evaluated first.
+`+`, `-`, `*`, `/`, `%` and `^` work as they do in ordinary arithmetic.
+`^` raises a number to another. `&` joins two pieces of text. A
+parenthesised group is evaluated first.
 
 ```
 SUM(Amount) * 0.2
@@ -216,6 +217,39 @@ Amount > 1000
 | `DATE(year, month, day)` | a date |
 | `DURATION(days, hours, minutes)` | a length of time |
 | `BLANK` | the value of a row that has none |
+
+**Asking about a date**
+
+| Function | Answers |
+|---|---|
+| `YEAR(date)` | the year the date falls in |
+| `MONTH(date)` | the month, January being 1 |
+| `DAY(date)` | the day of the month |
+| `QUARTER(date)` | the quarter, the first being January to March |
+| `WEEKDAY(date)` | the day of the week, Sunday being 1 |
+
+**Moving and counting dates**
+
+| Function | Answers |
+|---|---|
+| `DATEADD(interval, count, date)` | the date moved by that many intervals |
+| `DATEDIFF(interval, start, end)` | how many intervals lie between the two dates |
+| `DATETIME(year, month, day)` | a date |
+
+The interval is one of `year`, `quarter`, `month`, `week`, `day`, `hour`,
+`minute` or `second`, written in quotes.
+
+```
+DATEDIFF("month", DATE(2024,1,1), DATE(2024,3,15))
+```
+
+A month is a place on the calendar, so the months between two dates are
+counted by the month they fall in: March is two months after January,
+however the days fall. A week is a length of seven days, so the weeks
+between two dates are counted in whole weeks.
+
+A date that falls on a day the month does not have is refused, and so is
+a year the calendar cannot hold.
 
 **Values**
 
