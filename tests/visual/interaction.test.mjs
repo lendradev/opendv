@@ -1143,3 +1143,142 @@ test('e2e: a file that is read again under the same name replaces the old one', 
   );
   assert.match(outcome.status ?? '', /visual/);
 });
+
+/**
+ * Adds a measure of the reader's own.
+ *
+ * The measure is added through the interface, because the point of the
+ * test is that the formula language works in the application and not only
+ * in a unit test.
+ */
+async function addMeasure(browser, name, expression) {
+  await browser.runJson(['click', '[data-testid="rail-model"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+  await browser.runJson(['click', '[data-testid="new-measure"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 200); })']);
+  await browser.runJson(
+    [
+      'eval',
+      `(function () {
+        var nameField = document.querySelector('[data-testid="measure-name"]');
+        var expressionField = document.querySelector('[data-testid="measure-expression"]');
+        if (!nameField || !expressionField) return 'missing';
+        function type(element, value) {
+          var setter = Object.getOwnPropertyDescriptor(
+            element instanceof HTMLTextAreaElement
+              ? HTMLTextAreaElement.prototype
+              : HTMLInputElement.prototype,
+            'value',
+          ).set;
+          setter.call(element, value);
+          element.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        type(nameField, ${JSON.stringify(name)});
+        type(expressionField, ${JSON.stringify(expression)});
+        return 'typed';
+      })()`,
+    ],
+    { allowFailure: true },
+  );
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+  const message = await browser.runJson(
+    ['eval', `document.querySelector('[data-testid="measure-message"]')?.textContent ?? ''`],
+    { allowFailure: true },
+  );
+  await browser.runJson(['click', '[data-testid="save-measure"]'], { allowFailure: true });
+  await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+  return message.data?.result ?? '';
+}
+test('e2e: a formula about time is computed by the engine', async (t) => {
+  const outcome = await withApplication(async (browser) => {
+    // A file with dates in it, because the functions are about dates.
+    const csv =
+      'Region,Sold,Date\nNorth,10,2024-01-15\nNorth,20,2024-03-20\nSouth,5,2023-11-02\n';
+    if (!(await openNamedFile(browser, 'dated.csv', csv))) return { skipped: true };
+    await openReportRail(browser);
+    // The measure is added through the interface, because the point of the
+    // test is that the language works in the application.
+    const message = await addMeasure(
+      browser,
+      'Months since',
+      'DATEDIFF("month", DATE(2024,1,1), DATE(2024,3,15))',
+    );
+    await openReportRail(browser);
+    // The visual that came with the file is removed, so that the table
+    // below is the only one and the value the test reads is the measure's.
+    await browser.runJson(['click', '[data-testid="remove-visual"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 400); })']);
+    // A table shows its numbers as text, so the test can read the value the
+    // engine gave rather than the shape of the chart.
+    await browser.runJson(['click', '[data-testid="add-visual"]'], { allowFailure: true });
+    await browser.runJson(['click', '[data-testid="add-visual-table"]'], { allowFailure: true });
+    await browser.runJson(['eval', 'new Promise(function (r) { setTimeout(r, 800); })']);
+    const dropped = await browser.runJson(
+      [
+        'eval',
+        `(function () {
+          var select = document.querySelector('[data-testid="slot-binding"][data-slot="value"] select');
+          if (!select) return 'missing';
+          var setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+          setter.call(select, 'Months since');
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'selected';
+        })()`,
+      ],
+      { allowFailure: true },
+    );
+    // The engine runs the query, and the table is drawn when it answers.
+    const cells = await browser.runJson(
+      [
+        'eval',
+        `new Promise(function (resolve) {
+          var deadline = Date.now() + 20000;
+          function check() {
+            var table = document.querySelector('[data-testid="data-table"]');
+            if (table) {
+              resolve(Array.from(table.querySelectorAll('tbody td')).map(function (cell) { return cell.textContent; }).join(','));
+              return;
+            }
+            if (Date.now() > deadline) { resolve('timeout'); return; }
+            setTimeout(check, 250);
+          }
+          check();
+        })`,
+      ],
+      { allowFailure: true },
+    );
+    const state = await browser.runJson(
+      ['eval', `document.querySelector('[data-testid="visual-state"]')?.textContent ?? ''`],
+      { allowFailure: true },
+    );
+    return {
+      message,
+      dropped: dropped.data?.result,
+      cells: cells.data?.result,
+      state: state.data?.result,
+    };
+  });
+  if (!outcome || outcome.skipped) {
+    t.skip('the application is not running');
+    return;
+  }
+  // The formula was read without complaint.
+  assert.doesNotMatch(
+    outcome.message ?? '',
+    /could not be read|does not exist/i,
+    'the measure was refused',
+  );
+  assert.equal(outcome.dropped, 'selected', 'the measure could not be bound');
+  // The engine ran it, and it did not fail.
+  assert.doesNotMatch(
+    outcome.state ?? '',
+    /Error|error|Binder/i,
+    'the visual shows an error',
+  );
+  // Two months lie between the first of January and the fifteenth of March.
+  assert.match(
+    outcome.cells ?? '',
+    /(^|,)2(,|$)/,
+    `the measure should say two months, the table says "${outcome.cells}"`,
+  );
+});
